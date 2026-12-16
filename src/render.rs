@@ -1,4 +1,5 @@
-use crate::atmosphere::{self, Conditions};
+use crate::atmosphere;
+use crate::weather::Conditions;
 use crate::pixels::{mix, rgb, Canvas};
 use crate::presets::{Camera, Mode, Region};
 use crate::scene::Scene;
@@ -69,7 +70,6 @@ pub struct Renderer {
     outgoing: Vec<crate::pixels::Color>,
     base: Canvas,
     canvas: Canvas,
-    transition: Canvas,
     world: World,
     cached_sky: Option<(u64, Light)>,
     cache: bool,
@@ -81,7 +81,6 @@ impl Renderer {
             outgoing: Vec::new(),
             base: Canvas::new(),
             canvas: Canvas::new(),
-            transition: Canvas::new(),
             world: World::new(ride.seed, ride.region),
             cached_sky: None,
             cache,
@@ -159,35 +158,23 @@ impl Renderer {
             });
         }
         projection::render(c, scene, &view, light);
-        let mut inside_tunnel = false;
         if ride.mode == Mode::Train {
             if view.broadside {
                 if camera == Camera::Exterior {
                     if let Some(span) = view.bridge_span(&scene.district) {
-                        landscape::bridge(c, span, light);
+                        landscape::bridge(c, span, light, ride.region);
                     }
                 }
                 opposing_train(c, scene, &view, light, ride);
-                if matches!(camera, Camera::Window | Camera::Carriage) {
-                    landscape::poles(c, &self.world, x, &view, light);
-                }
+                landscape::poles(c, &self.world, x, &view, light);
             }
-            inside_tunnel = views::tunnel(
-                c,
-                &mut self.transition,
-                scene,
-                light,
-                !view.broadside,
-            );
             if camera == Camera::Exterior {
                 views::side_track(c, scene, &view, light);
                 views::train_body(c, 105, 219, 3, ride.region, light, ride.seed);
             }
         }
-        if !inside_tunnel {
-            wet_ground(c, weather, light, ride.mode);
-            atmosphere::precipitation(c, weather, light, self.world.key(), seconds);
-        }
+        wet_ground(c, weather, light, ride.mode);
+        atmosphere::precipitation(c, weather, light, self.world.key(), seconds);
         match (camera, ride.mode) {
             (Camera::Window, Mode::Train) => {
                 art::frame(c, light);
@@ -201,19 +188,18 @@ impl Renderer {
             (Camera::Landscape | Camera::Driver, Mode::Sail) => views::bow(c, light, seconds),
             _ => {}
         }
-        crate::styles::apply(c, ride.style, ride.seed);
     }
 }
 
 fn wet_ground(c: &mut Canvas, weather: Conditions, light: Light, mode: Mode) {
-    if mode == Mode::Sail || weather.rain + weather.snow < 0.1 {
+    if mode == Mode::Sail || weather.wetness + weather.accumulation < 0.1 {
         return;
     }
     for y in 218..270 {
         let extent = if y % 8 > 3 { 1 } else { 2 };
         for x in (y % 7..480).step_by(9) {
             for dx in 0..extent {
-                let tone = if weather.snow > weather.rain {
+                let tone = if weather.accumulation > weather.wetness {
                     rgb(0xb9c2cf)
                 } else {
                     mix(light.horizon, light.deep, 0.42)
@@ -222,7 +208,8 @@ fn wet_ground(c: &mut Canvas, weather: Conditions, light: Light, mode: Mode) {
                     x + dx,
                     y,
                     tone,
-                    (weather.rain * 0.24 + weather.snow * 0.43) * ((x % 37 + 12) as f32 / 50.0),
+                    (weather.wetness * 0.24 + weather.accumulation * 0.43)
+                        * ((x % 37 + 12) as f32 / 50.0),
                 );
             }
         }

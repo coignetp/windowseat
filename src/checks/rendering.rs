@@ -75,7 +75,7 @@ fn side_views_match_turning_in_place() {
 }
 
 #[test]
-fn cab_and_tracking_shots_survive_still_mode_and_tunnels() {
+fn cab_and_tracking_shots_survive_still_mode() {
     let mut ride = Ride {
         weather: Weather::Clear,
         ..Ride::default()
@@ -88,7 +88,7 @@ fn cab_and_tracking_shots_survive_still_mode_and_tunnels() {
         let cab = frame(&mut renderer, &ride);
         assert_eq!(pixel(&cab, 19, 100), rgb(0x282733));
         assert_ne!(pixel(&cab, 230, 100), rgb(0x282733));
-        // The rails converge at slightly different slopes in daylight and in tunnels.
+        // The rails converge toward the center of the driver's view.
         for side in [-1, 1] {
             assert!((8..16).any(|dx| {
                 pixel(&cab, 240 + side * dx, 190) != pixel(&cab, 240, 190)
@@ -158,7 +158,7 @@ fn benchmark_rendering() {
         .map(|camera| (Region::Komorebi, Mode::Train, camera))
         .chain([
             (Region::Alpine, Mode::Walk, Camera::Landscape),
-            (Region::Riviera, Mode::Drive, Camera::Driver),
+            (Region::Alpine, Mode::Drive, Camera::Driver),
             (Region::Nordlys, Mode::Sail, Camera::Landscape),
         ]);
     for (region, mode, camera) in cases {
@@ -177,17 +177,50 @@ fn benchmark_rendering() {
         });
     }
 
-    let mut ride = Ride {
-        camera: Camera::Window,
-        style: crate::styles::Style::Cyberpunk,
+}
+
+#[test]
+#[ignore = "timing suite, run in release mode"]
+fn benchmark_projection_per_camera() {
+    use crate::pixels::Canvas;
+    use crate::projection::{self, View};
+    use crate::scene::Scene;
+    let ride = Ride {
+        weather: Weather::Rain,
         ..Ride::default()
     };
+    let mut world = World::new(ride.seed, ride.region);
+    let scene = Scene::sample(&mut world, &ride);
+    for camera in MANUAL.into_iter().chain([Camera::Director]) {
+        let view = View::new(scene.pose, ride.mode, camera, &scene.district);
+        let light = view.lighting(scene.light);
+        let mut canvas = Canvas::new();
+        measure(&format!("projection {camera} 960x540"), 1, |_| {
+            projection::render(&mut canvas, &scene, &view, light);
+            black_box(&canvas);
+        });
+    }
+}
+
+#[test]
+#[ignore = "timing suite, run in release mode"]
+fn benchmark_encoding_and_packet_write() {
+    use crate::output::{Encoder, Encoding, Placement};
+    use std::io::Write;
+
+    let ride = Ride::default();
     let mut renderer = Renderer::new(&ride, true);
-    let mut pixels = Vec::new();
-    measure("komorebi train window cyberpunk 960x540", 1, |i| {
-        ride.elapsed = i as f64 / 30.0;
-        renderer.frame(black_box(&ride), 960, 540, &mut pixels);
-        black_box(&pixels);
+    let mut rgb = Vec::new();
+    renderer.frame(&ride, 960, 540, &mut rgb);
+    let placement = Placement::fit((960, 540), (120, 60), (960, 540));
+    let mut encoder = Encoder::new(Encoding::Zlib);
+    measure("zlib Kitty encode 960x540", 1, |_| {
+        encoder.frame(&rgb, (960, 540), placement, 2, None).unwrap();
+        black_box(&encoder.packet);
+    });
+    let mut sink = std::io::sink();
+    measure("encoded packet write 960x540", 1, |_| {
+        sink.write_all(black_box(&encoder.packet)).unwrap();
     });
 }
 
@@ -225,7 +258,7 @@ fn still_and_moving_departures_use_the_same_scene() {
 #[ignore = "timing suite, run in release mode"]
 fn benchmark_scene_sampling() {
     use crate::scene::Scene;
-    for region in [Region::Komorebi, Region::Alpine, Region::Afterglow] {
+    for region in [Region::Komorebi, Region::Alpine, Region::Nordlys] {
         let mut ride = Ride { region, ..Ride::default() };
         let mut world = World::new(ride.seed, region);
         let arrival = ride.train().next.arrival;

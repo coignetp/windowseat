@@ -18,7 +18,6 @@ pub fn fresh_seed() -> u64 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LandmarkKind {
     Village,
-    Tunnel,
     Bridge,
     Lake,
     Woods,
@@ -55,7 +54,6 @@ pub enum FeatureKind {
     Person,
     Car,
     Grass,
-    Silo,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -121,11 +119,11 @@ impl World {
                         LandmarkKind::Village,
                     ],
                     [
-                        LandmarkKind::Tunnel,
                         LandmarkKind::Bridge,
                         LandmarkKind::Woods,
-                        LandmarkKind::Tunnel,
+                        LandmarkKind::Woods,
                         LandmarkKind::Lake,
+                        LandmarkKind::Village,
                     ],
                     [
                         LandmarkKind::Bridge,
@@ -145,85 +143,16 @@ impl World {
                     ],
                     [
                         LandmarkKind::Bridge,
-                        LandmarkKind::Tunnel,
+                        LandmarkKind::Lake,
                         LandmarkKind::Bridge,
-                        LandmarkKind::Tunnel,
                         LandmarkKind::Woods,
+                        LandmarkKind::Bridge,
                     ],
                     [
                         LandmarkKind::Lake,
                         LandmarkKind::Bridge,
                         LandmarkKind::Village,
                         LandmarkKind::Lake,
-                        LandmarkKind::Woods,
-                    ],
-                ],
-                Region::Riviera | Region::Moorland => [
-                    [
-                        LandmarkKind::Village,
-                        LandmarkKind::Village,
-                        LandmarkKind::Fields,
-                        LandmarkKind::Woods,
-                        LandmarkKind::Lake,
-                    ],
-                    [
-                        LandmarkKind::Tunnel,
-                        LandmarkKind::Bridge,
-                        LandmarkKind::Woods,
-                        LandmarkKind::Tunnel,
-                        LandmarkKind::Lake,
-                    ],
-                    [
-                        LandmarkKind::Village,
-                        LandmarkKind::Lake,
-                        LandmarkKind::Bridge,
-                        LandmarkKind::Village,
-                        LandmarkKind::Fields,
-                    ],
-                ],
-                Region::Afterglow => [
-                    [
-                        LandmarkKind::City,
-                        LandmarkKind::City,
-                        LandmarkKind::Village,
-                        LandmarkKind::City,
-                        LandmarkKind::City,
-                    ],
-                    [
-                        LandmarkKind::Bridge,
-                        LandmarkKind::Tunnel,
-                        LandmarkKind::Bridge,
-                        LandmarkKind::Tunnel,
-                        LandmarkKind::City,
-                    ],
-                    [
-                        LandmarkKind::City,
-                        LandmarkKind::City,
-                        LandmarkKind::Village,
-                        LandmarkKind::Bridge,
-                        LandmarkKind::City,
-                    ],
-                ],
-                Region::Heartland => [
-                    [
-                        LandmarkKind::Fields,
-                        LandmarkKind::Village,
-                        LandmarkKind::Fields,
-                        LandmarkKind::Fields,
-                        LandmarkKind::Woods,
-                    ],
-                    [
-                        LandmarkKind::Canyon,
-                        LandmarkKind::Tunnel,
-                        LandmarkKind::Bridge,
-                        LandmarkKind::Canyon,
-                        LandmarkKind::Woods,
-                    ],
-                    [
-                        LandmarkKind::Fields,
-                        LandmarkKind::Bridge,
-                        LandmarkKind::Village,
-                        LandmarkKind::Canyon,
                         LandmarkKind::Woods,
                     ],
                 ],
@@ -231,7 +160,7 @@ impl World {
             let kind = if self.region == Region::Komorebi && source.number == 0 {
                 [
                     LandmarkKind::Village,
-                    LandmarkKind::Tunnel,
+                    LandmarkKind::Woods,
                     LandmarkKind::Bridge,
                 ][band]
             } else {
@@ -243,7 +172,6 @@ impl World {
             let radius = match kind {
                 LandmarkKind::Village => 570.0,
                 LandmarkKind::City => 1440.0,
-                LandmarkKind::Tunnel => 180.0,
                 LandmarkKind::Bridge => 280.0,
                 LandmarkKind::Woods => 1150.0,
                 LandmarkKind::Fields => 1250.0,
@@ -256,11 +184,8 @@ impl World {
 
     pub fn water(&self, x: f64) -> f32 {
         let base = match self.region {
-            Region::Komorebi | Region::Riviera | Region::Nordlys => 1.0,
-            Region::Moorland => smooth((noise(self.key() ^ 83, x / 5000.0) - 0.32) * 2.8),
+            Region::Komorebi | Region::Nordlys => 1.0,
             Region::Alpine => 0.85,
-            Region::Afterglow => 0.06,
-            Region::Heartland => 0.0,
         };
         let mut wet = base;
         for spot in self.landmarks(x) {
@@ -286,11 +211,7 @@ impl World {
         let woods = match self.region {
             Region::Alpine => 104,
             Region::Nordlys => 80,
-            Region::Moorland => 55,
             Region::Komorebi => 38,
-            Region::Riviera => 32,
-            Region::Heartland => 8,
-            Region::Afterglow => 0,
         };
         let mut features = Vec::with_capacity(66 + woods);
         for i in 0..66 {
@@ -304,7 +225,7 @@ impl World {
             };
             let settled = near(LandmarkKind::Village)
                 || stations.iter().any(|station| (station.x - x).abs() < 530.0);
-            let city = self.region == Region::Afterglow || near(LandmarkKind::City);
+            let city = near(LandmarkKind::City);
             let wet = self.water(x) > 0.7;
             let kind = if city {
                 match chance {
@@ -319,11 +240,6 @@ impl World {
                     t if t < 0.15 => FeatureKind::Car,
                     _ => FeatureKind::House,
                 }
-            } else if near(LandmarkKind::Fields)
-                && self.region == Region::Heartland
-                && chance < 0.13
-            {
-                FeatureKind::Silo
             } else if wet && chance < 0.055 {
                 FeatureKind::Boat
             } else if chance < (if wet { 0.22 } else { 0.52 }) || near(LandmarkKind::Woods) {
@@ -336,7 +252,7 @@ impl World {
                 FeatureKind::Boat => 220.0 + depth * 950.0,
                 FeatureKind::Tower => 90.0 + depth * 510.0,
                 FeatureKind::Person | FeatureKind::Car => 32.0 + depth * 48.0,
-                FeatureKind::House | FeatureKind::Silo => 54.0 + depth * 120.0,
+                FeatureKind::House => 54.0 + depth * 120.0,
                 FeatureKind::Tree => 16.0 + depth * 94.0,
                 FeatureKind::Grass => 6.0 + depth * 42.0,
             };

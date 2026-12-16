@@ -51,10 +51,6 @@ impl Sprite {
     pub fn tree(self, c: &mut Canvas, region: Region, light: Light, key: u64) {
         let (base, top, leaf) = match region {
             Region::Alpine | Region::Nordlys | Region::Komorebi => (0x253741, 0x426158, 0x68816c),
-            Region::Riviera => (0x363c32, 0x67734b, 0x9a9761),
-            Region::Heartland => (0x414839, 0x6a764b, 0xa39b60),
-            Region::Moorland => (0x39474a, 0x576a63, 0x81907a),
-            Region::Afterglow => (0x283642, 0x405e60, 0x6c8280),
         };
         let tint = |color| light.haze(mix(rgb(color), rgb(0x151d31), light.night * 0.62), 0.04);
         let (base, top, leaf) = (tint(base), tint(top), tint(leaf));
@@ -124,10 +120,6 @@ impl Sprite {
         let (wall, roof) = match region {
             Region::Alpine => (0xc8ad89, 0x6b514a),
             Region::Nordlys => (0xaf6357, 0x465564),
-            Region::Riviera => (0xddb896, 0xa0574c),
-            Region::Moorland => (0xb4a893, 0x666879),
-            Region::Heartland => (0xc89468, 0x7d5548),
-            Region::Afterglow => (0x74617c, 0x453951),
             Region::Komorebi => (0xbd9982, 0x5c536a),
         };
         let house = |hex| light.haze(mix(rgb(hex), rgb(0x273148), light.night * 0.80), 0.22);
@@ -467,18 +459,6 @@ impl Sprite {
         self.rect(c, left + 1, -13, width - 2, 1, rgb(0x826173));
     }
 
-    pub fn silo(self, c: &mut Canvas, light: Light) {
-        let wall = light.haze(rgb(0xb7a99a), 0.30);
-        let dim = light.haze(rgb(0x6e656d), 0.20);
-        for x in [-18, 0, 18] {
-            self.ellipse(c, x, -35, 9, 6, wall);
-            self.rect(c, x - 9, -35, 18, 35, wall);
-            self.rect(c, x + 4, -35, 5, 35, dim);
-            self.rect(c, x - 5, -32, 1, 30, mix(wall, light.sun, 0.3));
-        }
-        self.rect(c, -19, -44, 37, 2, dim);
-        self.line(c, (-13, -43), (-18, -35), dim);
-    }
 }
 
 pub fn lettering(c: &mut Canvas, x: i32, y: i32, name: &str, color: Color) {

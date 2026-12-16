@@ -5,7 +5,6 @@ use crate::output::Encoding;
 use crate::persistence::{self, State};
 use crate::presets::Mode;
 use crate::simulation::Ride;
-use crate::styles::Style;
 use crate::transport::Transfer;
 use crate::world::{fresh_seed, GENERATION};
 use crate::Result;
@@ -101,10 +100,8 @@ Usage
 
 Scenery
   --seed N                         Choose a seed for a reproducible ride
-  --world WORLD                    komorebi, alpine, nordlys, riviera, afterglow, heartland, moorland
-  --style STYLE                    Select a renderer-owned visual style
-{styles}
-  --weather WEATHER                auto, clear, partly-cloudy, rain, fog, snow, storm
+  --world WORLD                    komorebi, alpine, nordlys
+  --weather WEATHER                {weather}
   --time HH:MM                     Initial local time, default 17:30
   --camera CAMERA                  landscape, window, carriage, driver, exterior, director
   --at SECONDS|HH:MM:SS             Seek to an elapsed travel time
@@ -152,7 +149,6 @@ pub fn parse() -> Result<Option<(Options, State)>> {
     let mut mode = None;
     let mut seed = None;
     let mut region = None;
-    let mut style = None;
     let mut weather = None;
     let mut camera = None;
     let mut minutes = None;
@@ -179,18 +175,17 @@ pub fn parse() -> Result<Option<(Options, State)>> {
                 return Ok(None);
             }
             "--help" | "-h" => {
-                let styles = Style::catalog()
+                let weather = crate::weather::catalog()
                     .iter()
-                    .map(|entry| format!("    {:12} {}", entry.id, entry.description))
+                    .map(|entry| entry.id.to_string())
                     .collect::<Vec<_>>()
-                    .join("\n");
-                print!("{}", HELP.replace("{styles}", &styles));
+                    .join(", ");
+                print!("{}", HELP.replace("{weather}", &weather));
                 return Ok(None);
             }
             "train" | "walk" | "drive" | "sail" => mode = Some(arg.parse()?),
             "--seed" => seed = Some(value()?.parse()?),
             "--world" => region = Some(value()?.parse()?),
-            "--style" => style = Some(value()?.parse()?),
             "--weather" => weather = Some(value()?.parse()?),
             "--camera" => camera = Some(value()?.parse()?),
             "--time" => minutes = Some(time(&value()?)?),
@@ -364,9 +359,6 @@ pub fn parse() -> Result<Option<(Options, State)>> {
             ride.yielding.clear();
         }
         ride.region = region;
-    }
-    if let Some(style) = style {
-        ride.style = style;
     }
     if let Some(weather) = weather {
         ride.weather = weather;

@@ -139,11 +139,8 @@ fn check_boundary(world: &World, x: f64, boundary: &str) {
         section.opposite - section.shore
     };
     let (min_width, max_width) = match world.region {
-        Region::Komorebi | Region::Riviera | Region::Nordlys => (470.0, 810.0),
+        Region::Komorebi | Region::Nordlys => (470.0, 810.0),
         Region::Alpine => (190.0, 440.0),
-        Region::Moorland => (78.0, 223.0),
-        Region::Heartland => (42.0, 93.0),
-        Region::Afterglow => (35.0, 62.0),
     };
     check_profile(
         at(section.shore),

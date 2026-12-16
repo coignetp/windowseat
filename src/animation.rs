@@ -1,7 +1,7 @@
 //! Visual poses sampled directly from journey time before camera projection.
 use std::f64::consts::TAU;
 
-use crate::atmosphere::Conditions;
+use crate::weather::Conditions;
 use crate::geography::Point;
 use crate::random::{hash, unit};
 use crate::pixels::Canvas;
@@ -138,7 +138,6 @@ pub fn station_flag(context: &AnimationContext) -> [f64; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::atmosphere;
     use crate::simulation::Ride;
 
     fn sample(time: f64, id: u64) -> AnimationContext {
@@ -147,7 +146,7 @@ mod tests {
             id,
             1984,
             Point { x: 108.0, z: 0.0 },
-            atmosphere::conditions(&Ride::default()),
+            crate::weather::conditions(&Ride::default()),
         )
     }
 

@@ -20,11 +20,12 @@ mod review;
 mod scene;
 mod simulation;
 mod sky;
-mod styles;
+mod palette;
 mod sprites;
 mod terminal;
 mod transport;
 mod views;
+mod weather;
 mod world;
 
 use cli::Options;
@@ -62,16 +63,16 @@ fn benchmark(opt: &Options, count: usize) -> Result<()> {
         let mark = Instant::now();
         engine.advance(&mut ride, opt.ride.elapsed + frame as f64 / 30.0);
         renderer.frame(&ride, width, height, &mut rgb);
-        metrics.generation += mark.elapsed();
+        metrics.record_generation(mark.elapsed());
         let mark = Instant::now();
         let id = 2 + u32::from(opt.double_buffer && frame % 2 == 1);
         let old = (opt.double_buffer && frame > 0).then_some(5 - id);
         encoder.frame(&rgb, opt.resolution, placement, id, old)?;
-        metrics.encoding += mark.elapsed();
+        metrics.record_encoding(mark.elapsed());
         let mark = Instant::now();
         sink.write_all(&encoder.packet)?;
         sink.write_all(b"\x1b[?2026l")?;
-        metrics.transfer += mark.elapsed();
+        metrics.record_transfer(mark.elapsed());
         metrics.bytes += encoder.packet.len();
         metrics.frames += 1;
     }
@@ -137,7 +138,7 @@ fn clock_text(minutes: f32) -> String {
 }
 
 fn route_text(ride: &Ride, rate: f64, paused: bool) -> String {
-    let weather = atmosphere::conditions(ride).name;
+    let weather = weather::conditions(ride).name;
     let clock = clock_text(ride.clock());
     let speed = if paused { 0.0 } else { rate };
     if ride.mode != Mode::Train {
@@ -320,7 +321,7 @@ fn ride(opt: &Options) -> Result<()> {
         if !play.paused && audio.volume > 0.0 && now >= audio_check {
             let velocity = ride.pose().speed;
             if let Err(error) =
-                audio.update(ride.mode, atmosphere::conditions(&ride), velocity as f32)
+                audio.update(ride.mode, weather::conditions(&ride), velocity as f32)
             {
                 toast = Some((error.to_string(), now + Duration::from_secs(5)));
                 audio.volume = 0.0;
@@ -343,7 +344,7 @@ fn ride(opt: &Options) -> Result<()> {
                 output::resize_nearest(&internal, opt.resolution, &mut native, resolution);
                 &native
             };
-            metrics.generation += mark.elapsed();
+            metrics.record_generation(mark.elapsed());
             let mark = Instant::now();
             encoder.frame(rgb, resolution, placement, id, old.filter(|old| *old != id))?;
             if overlay || toast.is_some() || text_rows != 0 {
@@ -374,7 +375,7 @@ fn ride(opt: &Options) -> Result<()> {
                 }
                 text_rows = count;
             }
-            metrics.encoding += mark.elapsed();
+            metrics.record_encoding(mark.elapsed());
             let mark = Instant::now();
             {
                 let mut out = screen.out.lock();
@@ -382,7 +383,7 @@ fn ride(opt: &Options) -> Result<()> {
                 out.write_all(b"\x1b[?2026l")?;
                 out.flush()?;
             }
-            metrics.transfer += mark.elapsed();
+            metrics.record_transfer(mark.elapsed());
             metrics.bytes += encoder.packet.len();
             metrics.frames += 1;
             old = Some(id);

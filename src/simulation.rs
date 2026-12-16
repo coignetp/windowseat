@@ -1,7 +1,7 @@
 use crate::collision::{Contact, Reaction, Traffic};
 use crate::geography::{Geography, Point};
 use crate::navigation::{Course, Navigation, Pose};
-use crate::presets::{Camera, Mode, Region, Style, Weather};
+use crate::presets::{Camera, Mode, Region, Weather};
 use crate::transport::{self, Transfer};
 use serde::{Deserialize, Serialize};
 
@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 pub struct Ride {
     pub seed: u64,
     pub region: Region,
-    pub style: Style,
     pub weather: Weather,
     pub camera: Camera,
     pub mode: Mode,
@@ -33,7 +32,6 @@ impl Default for Ride {
         Self {
             seed: 1984,
             region: Region::Komorebi,
-            style: Style::Nostalgia,
             weather: Weather::Auto,
             camera: Camera::Window,
             mode: Mode::Train,

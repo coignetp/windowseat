@@ -37,46 +37,6 @@ pub fn station(seed: u64, region: Region, number: i64) -> Station {
             ],
             ["Kai", "Nord", "Bru", "Vika", "Holm", "Dalen"],
         ),
-        Region::Riviera => (
-            [
-                "Miralba",
-                "Portofino",
-                "Levante",
-                "Bellacosta",
-                "Sole",
-                "Alba",
-                "Orsini",
-                "Rocca",
-            ],
-            [
-                "Porto", "Terrazza", "Marina", "Spiaggia", "Vecchia", "Ponente",
-            ],
-        ),
-        Region::Afterglow => (
-            [
-                "Kita", "Tsuki", "Sumida", "Aoba", "Hoshi", "Mori", "Shinmei", "Asahi",
-            ],
-            ["Central", "Exchange", "East", "Park", "Ginza", "Market"],
-        ),
-        Region::Heartland => (
-            [
-                "Cedar",
-                "Windsor",
-                "Cottonwood",
-                "Miller",
-                "Cobalt",
-                "Redstone",
-                "Pioneer",
-                "Westfork",
-            ],
-            ["Junction", "Creek", "Flats", "Crossing", "Mesa", "Depot"],
-        ),
-        Region::Moorland => (
-            [
-                "Ashcombe", "Thorn", "Rook", "Bracken", "Morwen", "Grey", "Heddon", "Saltwick",
-            ],
-            ["Vale", "End", "Tor", "Moor", "Bay", "Bridge"],
-        ),
     };
     let key = hash(seed ^ number as u64 ^ 0x9e3f);
     let name = match (region, number) {

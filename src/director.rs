@@ -1,4 +1,3 @@
-use crate::atmosphere;
 use crate::random::hash;
 use crate::presets::{Camera, Mode};
 use crate::simulation::Ride;
@@ -73,10 +72,6 @@ fn scheduled(ride: &Ride, world: &World, elapsed: f64) -> (Camera, f64) {
         let entry = at(spot.x - spot.radius);
         let exit = at(spot.x + spot.radius);
         match spot.kind {
-            LandmarkKind::Tunnel => {
-                cues.push(Cue::new(entry - 36.0, exit, Camera::Carriage));
-                cues.push(Cue::new(exit, exit + 55.0, Camera::Landscape));
-            }
             LandmarkKind::Bridge => {
                 cues.push(Cue::new(entry - 19.0, exit + 19.0, Camera::Exterior))
             }
@@ -144,7 +139,7 @@ fn scheduled(ride: &Ride, world: &World, elapsed: f64) -> (Camera, f64) {
 fn rain_at(ride: &Ride, at: f64) -> bool {
     let mut sample = ride.clone();
     sample.elapsed = (at - ride.train_offset).max(0.0);
-    atmosphere::conditions(&sample).rain > 0.42
+    crate::weather::conditions(&sample).visibility < 0.68
 }
 
 fn filler(

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Windowseat</title>
+  <style>
+    :root { color-scheme: dark; font: 15px system-ui, sans-serif; background: #10131d; color: #eee8dd; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; }
+    main { width: min(94vw, 1000px); }
+    h1 { margin: 0 0 .25rem; font-size: 1.35rem; font-weight: 600; }
+    p { margin: 0 0 1rem; color: #b7b7c2; }
+    canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #171b27; image-rendering: pixelated; border: 1px solid #454653; }
+    .controls { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; padding-top: .8rem; }
+    label { display: flex; gap: .4rem; align-items: center; color: #d3ced0; }
+    select, input, button { color: inherit; background: #242938; border: 1px solid #555a69; border-radius: 4px; padding: .4rem .55rem; }
+    input { width: 5rem; }
+    #status { color: #e6b987; min-height: 1.3rem; margin-top: .6rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Windowseat</h1>
+    <p>A quiet, animated pixel-art journey. Rendering runs locally in WebAssembly.</p>
+    <canvas id="scene" width="480" height="270" aria-label="Animated pixel-art landscape"></canvas>
+    <div class="controls">
+      <label>World <select id="region">
+        <option value="0">Komorebi</option><option value="1">Alpine</option>
+        <option value="2">Nordlys</option>
+      </select></label>
+      <label>View <select id="camera">
+        <option value="1">Window</option><option value="0">Landscape</option>
+        <option value="2">Carriage</option><option value="3">Driver</option>
+        <option value="4">Exterior</option><option value="5">Director</option>
+      </select></label>
+      <label>Seed <input id="seed" type="number" min="0" max="4294967295" value="1984"></label>
+      <button id="pause" type="button">Pause</button>
+    </div>
+    <div id="status" role="status">Loading engine…</div>
+  </main>
+  <script type="module">
+    const canvas = document.querySelector('#scene');
+    const context = canvas.getContext('2d', { alpha: false });
+    const status = document.querySelector('#status');
+    const button = document.querySelector('#pause');
+    const frameBytes = canvas.width * canvas.height * 3;
+    let paused = false;
+    let pausedAt = 0;
+    let elapsedOffset = 0;
+    let engine;
+    let wasm;
+
+    button.addEventListener('click', () => {
+      paused = !paused;
+      if (paused) pausedAt = performance.now();
+      else elapsedOffset -= (performance.now() - pausedAt) / 1000;
+      button.textContent = paused ? 'Resume' : 'Pause';
+    });
+
+    try {
+      const response = await fetch('./windowseat.wasm');
+      if (!response.ok) throw new Error(`Could not load WebAssembly (${response.status})`);
+      ({ instance: { exports: wasm } } = await WebAssembly.instantiateStreaming(response, {}));
+      engine = wasm.windowseat_new();
+      status.textContent = 'Engine ready';
+
+      function draw(now) {
+        if (!paused) {
+          const elapsed = elapsedOffset + now / 1000;
+          const pointer = wasm.windowseat_frame(
+            engine,
+            elapsed,
+            Number(document.querySelector('#seed').value) >>> 0,
+            Number(document.querySelector('#region').value),
+            Number(document.querySelector('#camera').value),
+          );
+          const rgb = new Uint8Array(wasm.memory.buffer, pointer, frameBytes);
+          const rgba = new Uint8ClampedArray(frameBytes / 3 * 4);
+          for (let source = 0, target = 0; source < frameBytes; source += 3, target += 4) {
+            rgba[target] = rgb[source];
+            rgba[target + 1] = rgb[source + 1];
+            rgba[target + 2] = rgb[source + 2];
+            rgba[target + 3] = 255;
+          }
+          context.putImageData(new ImageData(rgba, canvas.width, canvas.height), 0, 0);
+        }
+        requestAnimationFrame(draw);
+      }
+      requestAnimationFrame(draw);
+    } catch (error) {
+      status.textContent = `${error.message}. Serve this folder over HTTP (for example: python3 -m http.server 8000).`;
+      console.error(error);
+    }
+  </script>
+</body>
+</html>

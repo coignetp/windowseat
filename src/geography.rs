@@ -46,20 +46,13 @@ impl Geography {
         let inlet = noise(self.key ^ 0x2698, x / 260.0);
         let shore = 104.0 + bend * 56.0 + bay * 28.0 + inlet * 12.0;
         let width = match self.region {
-            Region::Komorebi | Region::Riviera | Region::Nordlys => 470.0 + bay * 340.0,
+            Region::Komorebi | Region::Nordlys => 470.0 + bay * 340.0,
             Region::Alpine => 190.0 + bay * 250.0,
-            Region::Moorland => 78.0 + bay * 145.0,
-            Region::Heartland => 42.0 + bay * 51.0,
-            Region::Afterglow => 35.0 + bay * 27.0,
         };
         let (base, grade_span, relief, bank_run) = match self.region {
             Region::Komorebi => (2.8, 2.6, 14.0, 27.0),
             Region::Alpine => (7.5, 6.0, 75.0, 40.0),
             Region::Nordlys => (4.8, 4.0, 54.0, 22.0),
-            Region::Riviera => (5.0, 4.5, 42.0, 20.0),
-            Region::Afterglow => (1.3, 0.7, 2.0, 10.0),
-            Region::Heartland => (2.0, 2.1, 21.0, 25.0),
-            Region::Moorland => (3.4, 3.8, 27.0, 35.0),
         };
         Section {
             shore,

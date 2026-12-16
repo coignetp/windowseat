@@ -3,18 +3,20 @@ use crate::random::{hash, unit};
 use crate::pixels::{mix, rgb, Canvas, HEIGHT, WIDTH};
 use crate::presets::Region;
 use crate::sky::{Light, HORIZON};
+use crate::palette::Material;
 use crate::world::{noise, smooth, LandmarkKind, World};
 
 pub fn ridges(c: &mut Canvas, world: &World, x: f64, light: Light) {
-    let (lift, far, mid, front) = match world.region {
-        Region::Komorebi => (0.0, 0x7a809a, 0x606f91, 0x4d637d),
-        Region::Alpine => (47.0, 0x8692ac, 0x677b9a, 0x496780),
-        Region::Nordlys => (36.0, 0x7b809c, 0x5d7390, 0x445c79),
-        Region::Riviera => (14.0, 0x9490a0, 0x7a7791, 0x776b7c),
-        Region::Afterglow => (-7.0, 0x6f718c, 0x666782, 0x555c78),
-        Region::Heartland => (-5.0, 0xa48c8e, 0x928088, 0x796872),
-        Region::Moorland => (13.0, 0x8b8e9f, 0x72828c, 0x5a7078),
+    let lift = match world.region {
+        Region::Komorebi => 6.0,
+        Region::Alpine => 54.0,
+        Region::Nordlys => 43.0,
     };
+    let materials = [
+        Material::MountainFar,
+        Material::MountainMiddle,
+        Material::MountainNear,
+    ];
     let key = world.key();
     let land = 1.0 - f64::from(world.water(x));
     let canyon = world
@@ -23,12 +25,13 @@ pub fn ridges(c: &mut Canvas, world: &World, x: f64, light: Light) {
         .filter(|spot| spot.kind == LandmarkKind::Canyon)
         .map(|spot| 1.0 - smooth((x - spot.x).abs() / (spot.radius + 530.0)))
         .fold(0.0, f64::max);
-    for (layer, hex) in [far, mid, front].into_iter().enumerate() {
+    for (layer, material) in materials.into_iter().enumerate() {
         let layer = layer as f64;
-        let depth = 0.72 - layer as f32 * 0.22;
+        let depth = 0.62 - layer as f32 * 0.20;
+        let base = world.region.material(material);
         let color = light.haze(
             mix(
-                mix(rgb(hex), rgb(0x9d665a), canyon as f32 * 0.52),
+                mix(base, rgb(0x9d665a), canyon as f32 * 0.52),
                 rgb(0x273452),
                 light.night * 0.52,
             ),
@@ -41,19 +44,23 @@ pub fn ridges(c: &mut Canvas, world: &World, x: f64, light: Light) {
             let mass = noise(key, position / (1900.0 - layer * 460.0));
             let small = noise(key ^ 292, position / (420.0 - layer * 79.0));
             let rough = noise(key ^ 71, position / (60.0 - layer * 13.0));
-            let base = 136.0 + layer * 2.0;
-            let height = (mass * (26.0 + lift * (1.0 - layer * 0.13))
-                + small * (7.0 + lift * 0.09)
-                + rough * 6.0
-                + land * layer * 9.0)
+            let base = 139.0 + layer * 2.0;
+            let relief = (mass * (30.0 + lift * (1.0 - layer * 0.13))
+                + small * (9.0 + lift * 0.08)
+                + rough * 7.0
+                + land * layer * 11.0)
                 * if layer > 1.0 { 0.57 + land * 0.50 } else { 1.0 };
+            let height = 18.0 - layer * 4.0 + relief * 0.72;
             let ledges = ((mass * 44.0 + small * 12.0) / 7.0).floor() * 7.0;
             let y = (base - height - canyon * ledges) as i32;
-            let floor = HORIZON + 2 + (layer * 1.5) as i32;
+            let floor = HORIZON + 8 + (layer * 2.0) as i32;
             c.rect(px, y, 1, floor - y, color);
             c.dot(px, y, rim);
             if lift > 30.0 && height > 55.0 && layer < 1.5 {
-                let snow = light.haze(rgb(0xdac8c7), depth * 0.70);
+                let snow = light.haze(
+                    world.region.material(Material::MountainSnow),
+                    depth * 0.70,
+                );
                 c.rect(
                     px,
                     y,
@@ -69,8 +76,18 @@ pub fn ridges(c: &mut Canvas, world: &World, x: f64, light: Light) {
     }
 }
 
-pub fn poles(c: &mut Canvas, world: &World, position: f64, view: &View, light: Light) {
-    let dark = mix(rgb(0x282433), rgb(0x151a2e), light.night);
+pub fn poles(
+    c: &mut Canvas,
+    world: &World,
+    position: f64,
+    view: &View,
+    light: Light,
+) {
+    let dark = mix(
+        world.region.material(Material::UtilityShadow),
+        rgb(0x151a2e),
+        light.night,
+    );
     let top = mix(dark, light.peach, 0.18);
     let interval = 153.0;
     let first = ((position - 410.0) / interval).floor() as i64;
@@ -115,10 +132,15 @@ pub fn poles(c: &mut Canvas, world: &World, position: f64, view: &View, light: L
     }
 }
 
-pub fn bridge(c: &mut Canvas, span: std::ops::Range<i32>, light: Light) {
+pub fn bridge(
+    c: &mut Canvas,
+    span: std::ops::Range<i32>,
+    light: Light,
+    region: Region,
+) {
     let (start, end) = (span.start, span.end);
-    let shade = light.haze(rgb(0x494353), 0.15);
-    let rail = light.haze(rgb(0x80666b), 0.18);
+    let shade = light.haze(region.material(Material::BridgeShadow), 0.15);
+    let rail = light.haze(region.material(Material::BridgeRail), 0.18);
     c.rect(start, 218, end - start, 12, shade);
     c.rect(start, 205, end - start, 2, rail);
     c.rect(start, 214, end - start, 2, rail);

@@ -1,4 +1,4 @@
-use crate::atmosphere::Conditions;
+use crate::weather::Conditions;
 use crate::random::unit;
 use crate::presets::Mode;
 use std::fs::{File, OpenOptions};
@@ -90,7 +90,9 @@ impl Audio {
                 * (speed / 9.0).min(1.0)
                 * (low * 0.46 + (time * TAU * 51.7).sin() * 0.042)
                 * beat.powi(3);
-            let weather = (air * 0.16 + white * 0.039) * weather.rain + low * wind * 0.34;
+            let weather_noise = (air * 0.16 + white * 0.039) * weather.sound_level;
+            let weather_wind = low * wind * (0.18 + weather.wind * 0.46);
+            let weather = weather_noise + weather_wind;
             let sample = ((wheel + weather) * damp * 30_000.0) as i16;
             out.write_all(&sample.to_le_bytes())?;
         }

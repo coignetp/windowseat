@@ -9,11 +9,11 @@ fn boarding_preserves_world_time_and_replays_the_same_schedule() {
     ride.change_mode(Mode::Walk);
     ride.elapsed = 496.25;
     let before = ride.pose().point;
-    let light = atmosphere::light(&ride, atmosphere::conditions(&ride));
+    let light = atmosphere::light(&ride, crate::weather::conditions(&ride));
     ride.change_mode(Mode::Train);
     assert_eq!(ride.elapsed, 496.25);
     assert!((ride.pose().point.x - before.x).abs() < 1e-7);
-    assert!(atmosphere::light(&ride, atmosphere::conditions(&ride)) == light);
+    assert!(atmosphere::light(&ride, crate::weather::conditions(&ride)) == light);
     assert!(crate::persistence::moment(&ride).contains(" --train-offset "));
     let saved = serde_json::to_string(&ride).unwrap();
     let mut restored: Ride = serde_json::from_str(&saved).unwrap();
@@ -117,7 +117,7 @@ fn storm_tint_changes_gradually() {
         weather: Weather::Storm,
         ..Ride::default()
     };
-    let weather = atmosphere::conditions(&ride);
+    let weather = crate::weather::conditions(&ride);
     let dusk = 1136.0 + 94.0 * (0.60 - 0.45) / 0.55;
     ride.minutes = dusk - 0.01;
     let before = atmosphere::light(&ride, weather);

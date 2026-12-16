@@ -281,7 +281,6 @@ fn footprint(feature: &Feature, mode: Mode) -> Option<(Point, Obstacle)> {
         (_, FeatureKind::Tree) => (0.65, 0.82, Obstacle::Tree),
         (_, FeatureKind::House) => (5.7, 3.8, Obstacle::Building),
         (_, FeatureKind::Tower) => (8.2, 9.3, Obstacle::Building),
-        (_, FeatureKind::Silo) => (5.9, 3.2, Obstacle::Building),
         (Mode::Drive, FeatureKind::Car) => (2.35 + CAR_STOP_GAP, 0.90, Obstacle::Car),
         (_, FeatureKind::Car) => (2.35, 0.90, Obstacle::Car),
         (_, FeatureKind::Person) => (0.36, 0.36, Obstacle::Pedestrian),

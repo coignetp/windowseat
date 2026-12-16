@@ -13,22 +13,27 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 SEED = 1984
 WORLD = "komorebi"
+WORLDS = ("komorebi", "alpine", "nordlys")
 WIDTH, HEIGHT = 320, 180
 TILE_WIDTH, TILE_HEIGHT = 16, 15
 COLUMNS, FRAMES, GAP = 4, 12, 4
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 DAYLIGHT = ("--time", "09:00", "--weather", "clear")
 
-# These times bracket the seed 1984 train timeline events. Use a fixed
-# camera at each portal so an intentional dissolve cannot mask a jump.
+# These times bracket the seed 1984 train timeline events. Fixed cameras make
+# local continuity changes visible without director dissolves.
 SEQUENCES = (
     ("director-dissolve", "train", "director", 196, 0.25, ()),
-    ("tunnel-entrance", "train", "driver", 231.5, 0.25, DAYLIGHT),
-    ("tunnel-exit", "train", "driver", 246.5, 0.25, DAYLIGHT),
     ("viaduct-entrance", "train", "exterior", 400.5, 0.25, DAYLIGHT),
     ("dusk-weather", "train", "landscape", 96, 0.75, ()),
     ("station-approach", "train", "driver", 539.5, 0.25, ()),
     ("shoreline", "sail", "landscape", 14, 0.25, DAYLIGHT),
+    ("transfer-walk", "walk", "landscape", 456, 0.25,
+     ("--origin", "10000@450", "--time", "09:00")),
+    ("drizzle", "train", "window", 840, 0.25,
+     ("--time", "09:00", "--weather", "drizzle")),
+    ("sleet", "train", "exterior", 840, 0.25,
+     ("--time", "09:00", "--weather", "sleet")),
 )
 
 
@@ -123,9 +128,9 @@ def compare(before, after, limit):
     }
 
 
-def review_sequence(binary, output, generation, limit, sequence):
+def review_sequence(binary, output, generation, limit, world, sequence):
     name, mode, camera, start, step, options = sequence
-    directory = output / name
+    directory = output / world / name
     directory.mkdir(parents=True, exist_ok=True)
     pixels, frames, comparisons = [], [], []
     for index in range(FRAMES):
@@ -133,7 +138,7 @@ def review_sequence(binary, output, generation, limit, sequence):
         path = directory / f"{index:02d}.png"
         command = [
             str(binary), mode, "--no-save", "--generation", generation,
-            "--seed", str(SEED), "--world", WORLD, "--camera", camera,
+            "--seed", str(SEED), "--world", world, "--camera", camera,
             "--resolution", f"{WIDTH}x{HEIGHT}", *options,
             "--at", str(seconds), "--export", str(path),
         ]
@@ -163,10 +168,47 @@ def review_sequence(binary, output, generation, limit, sequence):
     )
     return {
         "name": name,
+        "world": world,
         "sheet": str(sheet.relative_to(output)),
         "frames": frames,
         "comparisons": comparisons,
     }
+
+
+def review_route(binary, output, generation, world, events, seed=SEED):
+    """Export the route timeline at each distinct event time for visual review."""
+    route_name = "journey-route" if seed == SEED else f"journey-route-seed-{seed}"
+    directory = output / world / route_name
+    directory.mkdir(parents=True, exist_ok=True)
+    samples = []
+    pixels = []
+    seen = set()
+    for event in events:
+        clock, _, label = event.partition(" · ")
+        if len(clock.split(":")) != 3:
+            continue
+        hours, minutes, seconds = (int(value) for value in clock.split(":"))
+        at = hours * 3600 + minutes * 60 + seconds
+        if at in seen or at > 30 * 60:
+            continue
+        seen.add(at)
+        path = directory / f"{at:04d}.png"
+        command = [
+            str(binary), "--no-save", "--generation", generation,
+            "--seed", str(seed), "--world", world, "--camera", "director",
+            "--resolution", f"{WIDTH}x{HEIGHT}", "--at", str(at),
+            "--export", str(path),
+        ]
+        subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
+        pixels.append(read_frame(path))
+        samples.append({"seconds": at, "event": label, "path": str(path.relative_to(output)),
+                        "replay": shlex.join(command)})
+
+    sheet = directory / "contact.png"
+    write_sheet(sheet, pixels)
+    print(f"journey-route: {len(samples)} event frames in {world}")
+    return {"world": world, "seed": seed, "sheet": str(sheet.relative_to(output)),
+            "samples": samples}
 
 
 def main():
@@ -194,17 +236,44 @@ def main():
         tokens = shlex.split(share)
         generation = tokens[tokens.index("--generation") + 1]
         print(f"{WORLD}, seed {SEED}, generation {generation}, tile limit {args.limit:g}/255")
+        timelines = {}
+        timeline_commands = {}
+        for world in WORLDS:
+            timeline_commands[world] = [
+                str(binary), "--no-save", "--seed", str(SEED), "--world", world,
+                "--simulate", "00:30:00", "--timeline",
+            ]
+            timelines[world] = subprocess.check_output(
+                timeline_commands[world], text=True
+            ).splitlines()
         report = {
-            "world": WORLD,
+            "worlds": list(WORLDS),
             "seed": SEED,
             "generation": int(generation),
+            "route_timelines": {
+                world: {"replay": shlex.join(timeline_commands[world]), "events": events}
+                for world, events in timelines.items()
+            },
             "resolution": [WIDTH, HEIGHT],
             "tile_size": [TILE_WIDTH, TILE_HEIGHT],
             "tile_mean_rgb_delta_limit": args.limit,
             "contact_sheet_columns": COLUMNS,
             "sequences": [
-                review_sequence(binary, output, generation, args.limit, sequence)
+                review_sequence(binary, output, generation, args.limit, world, sequence)
+                for world in WORLDS
                 for sequence in SEQUENCES
+            ],
+            "journey_routes": [
+                review_route(binary, output, generation, world, timelines[world])
+                for world in WORLDS
+            ] + [
+                review_route(
+                    binary, output, generation, "alpine",
+                    subprocess.check_output([
+                        str(binary), "--no-save", "--seed", "1985", "--world", "alpine",
+                        "--simulate", "00:30:00", "--timeline",
+                    ], text=True).splitlines(), seed=1985,
+                )
             ],
         }
         report_path = output / "metrics.json"

@@ -1,86 +1,9 @@
 use crate::random::{hash, unit};
 use crate::pixels::{mix, rgb, Canvas, WIDTH};
-use crate::presets::{Region, Weather};
 use crate::simulation::Ride;
 use crate::sky::Light;
+use crate::weather::Conditions;
 use crate::world::{noise, smooth};
-
-#[derive(Clone, Copy)]
-pub struct Conditions {
-    pub name: Weather,
-    pub cover: f32,
-    pub rain: f32,
-    pub fog: f32,
-    pub snow: f32,
-    pub storm: f32,
-}
-
-impl Conditions {
-    fn new(name: Weather) -> Self {
-        let [cover, rain, fog, snow, storm] = match name {
-            Weather::Auto | Weather::PartlyCloudy => [0.38, 0.0, 0.0, 0.0, 0.0],
-            Weather::Clear => [0.03, 0.0, 0.0, 0.0, 0.0],
-            Weather::Rain => [0.88, 0.68, 0.28, 0.0, 0.0],
-            Weather::Fog => [0.62, 0.0, 0.91, 0.0, 0.0],
-            Weather::Snow => [0.78, 0.0, 0.40, 0.82, 0.0],
-            Weather::Storm => [1.0, 1.0, 0.44, 0.0, 1.0],
-        };
-        Self {
-            name,
-            cover,
-            rain,
-            fog,
-            snow,
-            storm,
-        }
-    }
-}
-
-pub fn conditions(ride: &Ride) -> Conditions {
-    if ride.weather != Weather::Auto {
-        return Conditions::new(ride.weather);
-    }
-    let key = hash(ride.seed ^ (ride.region as u64 + 0xd252));
-    let age = if ride.still { 0.0 } else { ride.elapsed };
-    let slot = (age / 187.0).floor() as i64;
-    let t = smooth(((age / 187.0 - slot as f64) - 0.12) / 0.82) as f32;
-    let choose = |i: i64| {
-        if i <= 0 {
-            return if ride.region == Region::Afterglow {
-                Weather::Rain
-            } else {
-                Weather::PartlyCloudy
-            };
-        }
-        let humidity = noise(key, i as f64 * 0.54);
-        if humidity > 0.89 && !matches!(ride.region, Region::Nordlys | Region::Alpine) {
-            Weather::Storm
-        } else if humidity > 0.68 {
-            match ride.region {
-                Region::Alpine | Region::Nordlys => Weather::Snow,
-                Region::Heartland => Weather::PartlyCloudy,
-                _ => Weather::Rain,
-            }
-        } else if humidity > 0.50 && matches!(ride.region, Region::Moorland | Region::Nordlys) {
-            Weather::Fog
-        } else if humidity < 0.36 {
-            Weather::Clear
-        } else {
-            Weather::PartlyCloudy
-        }
-    };
-    let from = Conditions::new(choose(slot));
-    let to = Conditions::new(choose(slot + 1));
-    let lerp = |a, b| a + (b - a) * t;
-    Conditions {
-        name: if t < 0.5 { from.name } else { to.name },
-        cover: lerp(from.cover, to.cover),
-        rain: lerp(from.rain, to.rain),
-        fog: lerp(from.fog, to.fog),
-        snow: lerp(from.snow, to.snow),
-        storm: lerp(from.storm, to.storm),
-    }
-}
 
 const NIGHT: [u32; 9] = [
     0x111930, 0x24314f, 0x3f4b69, 0x59627e, 0x494e69, 0x263850, 0x313d58, 0xc5c6e8, 0x8488b2,
@@ -141,15 +64,13 @@ pub fn light(ride: &Ride, weather: Conditions) -> Light {
         mix(
             plain,
             slate,
-            (weather.rain * 0.49 + weather.fog * 0.51 + weather.snow * 0.32).min(0.82),
+            weather.light_attenuation.min(0.82),
         )
     };
+    let sun_x = 82 + ((time - 338.0) * 0.346) as i32;
     let sun_at = if (338.0..1128.0).contains(&time) {
         let angle = ((time - 338.0) / (1128.0 - 338.0)) * std::f32::consts::PI;
-        Some((
-            82 + ((time - 338.0) * 0.346) as i32,
-            127 - (angle.sin() * 105.0) as i32,
-        ))
+        Some((sun_x, 127 - (angle.sin() * 105.0) as i32))
     } else {
         None
     };
@@ -164,6 +85,7 @@ pub fn light(ride: &Ride, weather: Conditions) -> Light {
         sun: tint(7),
         glow: tint(8),
         sun_at,
+        sun_direction: crate::sky::sun_direction(sun_x.clamp(82, 355)),
         sunlight: smooth(f64::from((time - 338.0).min(1128.0 - time)) / 22.0) as f32,
         night,
         cover: weather.cover,

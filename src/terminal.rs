@@ -146,21 +146,58 @@ pub struct Metrics {
     pub transfer: std::time::Duration,
     pub bytes: usize,
     pub frames: usize,
+    generation_samples: Vec<std::time::Duration>,
+    encoding_samples: Vec<std::time::Duration>,
+    transfer_samples: Vec<std::time::Duration>,
 }
 
 impl Metrics {
+    pub fn record_generation(&mut self, elapsed: std::time::Duration) {
+        self.generation += elapsed;
+        self.generation_samples.push(elapsed);
+    }
+
+    pub fn record_encoding(&mut self, elapsed: std::time::Duration) {
+        self.encoding += elapsed;
+        self.encoding_samples.push(elapsed);
+    }
+
+    pub fn record_transfer(&mut self, elapsed: std::time::Duration) {
+        self.transfer += elapsed;
+        self.transfer_samples.push(elapsed);
+    }
+
     pub fn print(&self, start: std::time::Instant, cpu_start: f64) {
         let wall = start.elapsed().as_secs_f64().max(0.000_001);
         let n = self.frames.max(1) as f64;
         let (cpu, peak) = resources();
+        let terminal = std::env::var("TERM").unwrap_or_else(|_| "unknown".into());
         println!(
-            "{} frames in {:.2}s ({:.1} fps), generation {:.2} ms, encoding {:.2} ms, write {:.2} ms/frame, {:.2} MB/s, CPU {:.1}%, peak RSS {:.1} MiB",
+            "{} · {} frames in {:.2}s ({:.1} fps), generation {:.2} ms/frame (p50 {:.2}, p95 {:.2}), encoding {:.2} ms/frame (p50 {:.2}, p95 {:.2}), write {:.2} ms/frame (p50 {:.2}, p95 {:.2}), {:.2} MB/s, CPU {:.1}%, peak RSS {:.1} MiB",
+            terminal,
             self.frames, wall, self.frames as f64 / wall,
-            self.generation.as_secs_f64() * 1000.0 / n, self.encoding.as_secs_f64() * 1000.0 / n,
-            self.transfer.as_secs_f64() * 1000.0 / n, self.bytes as f64 / wall / 1e6,
+            self.generation.as_secs_f64() * 1000.0 / n,
+            percentile_ms(&self.generation_samples, 0.50),
+            percentile_ms(&self.generation_samples, 0.95),
+            self.encoding.as_secs_f64() * 1000.0 / n,
+            percentile_ms(&self.encoding_samples, 0.50),
+            percentile_ms(&self.encoding_samples, 0.95),
+            self.transfer.as_secs_f64() * 1000.0 / n,
+            percentile_ms(&self.transfer_samples, 0.50),
+            percentile_ms(&self.transfer_samples, 0.95),
+            self.bytes as f64 / wall / 1e6,
             (cpu - cpu_start) / wall * 100.0, peak as f64 / 1_048_576.0,
         );
     }
+}
+
+fn percentile_ms(samples: &[std::time::Duration], quantile: f64) -> f64 {
+    let mut values: Vec<_> = samples.iter().map(|sample| sample.as_secs_f64() * 1000.0).collect();
+    if values.is_empty() {
+        return 0.0;
+    }
+    values.sort_unstable_by(f64::total_cmp);
+    values[((values.len() - 1) as f64 * quantile).round() as usize]
 }
 
 pub fn resources() -> (f64, u64) {

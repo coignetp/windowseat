@@ -4,12 +4,17 @@ version = "0.1.0"
 edition = "2021"
 description = "An endless pixel-art railway journey for Ghostty"
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 base64 = "0.22.1"
 crc32fast = "1.5"
 crossterm = "0.29"
 flate2 = "1.1"
 libc = "0.2"
-serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 signal-hook = "0.3"

@@ -1,6 +1,6 @@
 use crate::atmosphere;
 use crate::output::{self, Placement};
-use crate::presets::{Camera, Mode, Region, Style, Weather};
+use crate::presets::{Camera, Mode, Region, Weather};
 use crate::render::Renderer;
 use crate::simulation::Ride;
 use crate::transport;
@@ -59,7 +59,7 @@ fn carriage_window_and_foreground_are_balanced() {
     use crate::pixels::{rgb, Canvas, WIDTH};
 
     let ride = Ride::default();
-    let light = atmosphere::light(&ride, atmosphere::conditions(&ride));
+    let light = atmosphere::light(&ride, crate::weather::conditions(&ride));
     let scenery = rgb(0x20d3c4);
     let mut frame = Canvas::new();
     for seconds in [0.0, 1.25, 3.75] {
@@ -103,11 +103,6 @@ fn rendering_is_independent_of_prior_frames_and_cache() {
     assert_eq!(actual, expected);
     Renderer::new(&ride, false).frame(&ride, 320, 180, &mut actual);
     assert_eq!(actual, expected);
-    ride.style = Style::Cyberpunk;
-    let location = ride.pose().point.x;
-    renderer.frame(&ride, 320, 180, &mut actual);
-    assert_eq!(ride.pose().point.x, location);
-    assert_ne!(actual, expected);
 }
 
 #[test]
@@ -158,13 +153,13 @@ fn clock_wraps_and_weather_evolves() {
     let weather = (0..150)
         .map(|time| {
             ride.elapsed = f64::from(time) * 60.0;
-            atmosphere::conditions(&ride).name
+            crate::weather::conditions(&ride).name
         })
         .collect::<Vec<_>>();
     assert_eq!(weather[0], Weather::PartlyCloudy);
     assert!(weather.iter().any(|w| *w != weather[0]));
     ride.weather = Weather::Snow;
-    assert!(atmosphere::conditions(&ride).snow > 0.75);
+    assert!(crate::weather::conditions(&ride).snow > 0.75);
 }
 
 #[test]
@@ -184,7 +179,7 @@ fn terminal_native_fit_and_nearest_scaling() {
 }
 
 #[test]
-fn director_covers_tunnel_exit_bridge_and_station() {
+fn director_covers_bridge_and_station() {
     let ride = Ride {
         camera: Camera::Director,
         ..Ride::default()
@@ -199,8 +194,6 @@ fn director_covers_tunnel_exit_bridge_and_station() {
             &world,
         )
     };
-    assert_eq!(at(235.0), Camera::Carriage);
-    assert_eq!(at(256.0), Camera::Landscape);
     assert_eq!(at(414.0), Camera::Exterior);
     assert_eq!(at(530.0), Camera::Driver);
 }
@@ -392,10 +385,6 @@ fn banks_and_track_grades_are_continuous_across_world_chunks() {
         Region::Komorebi,
         Region::Alpine,
         Region::Nordlys,
-        Region::Riviera,
-        Region::Moorland,
-        Region::Heartland,
-        Region::Afterglow,
     ] {
         let map = Geography::new(1984, world);
         for x in [-768.0, 0.0, 768.0, 1536.0, 3830.0] {
@@ -602,14 +591,10 @@ fn analytic_leg_time_matches_the_train_pose_through_ramps() {
 mod generation;
 mod rendering;
 
-pub(crate) const REGIONS: [Region; 7] = [
+pub(crate) const REGIONS: [Region; 3] = [
     Region::Komorebi,
     Region::Alpine,
     Region::Nordlys,
-    Region::Riviera,
-    Region::Afterglow,
-    Region::Heartland,
-    Region::Moorland,
 ];
 
 /// Keep setup, warmup and reporting outside the measured batches.

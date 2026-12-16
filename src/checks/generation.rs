@@ -25,7 +25,7 @@ fn generation_one_layout_is_stable() {
             }
         }
     }
-    assert_eq!(digest.finalize(), 1_337_744_135);
+    assert_eq!(digest.finalize(), 3_635_399_912);
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn travel_routes_stay_on_their_side_of_the_bank() {
 #[test]
 #[ignore = "timing suite, run in release mode"]
 fn benchmark_generation() {
-    for region in [Region::Komorebi, Region::Alpine, Region::Afterglow] {
+    for region in [Region::Komorebi, Region::Alpine, Region::Nordlys] {
         measure(&format!("{region} cold world"), 2, |i| {
             let mut world = World::new(1984, region);
             world.load(i as f64 * CHUNK);

@@ -15,6 +15,8 @@ pub struct Light {
     pub sun: Color,
     pub glow: Color,
     pub sunlight: f32,
+    /// Horizontal direction from the world toward the sun, in world x/z axes.
+    pub sun_direction: (f32, f32),
     pub sun_at: Option<(i32, i32)>,
     pub night: f32,
     pub cover: f32,
@@ -23,6 +25,7 @@ pub struct Light {
 
 impl Light {
     pub fn sunset() -> Self {
+        let sun_direction = sun_direction(328);
         Self {
             zenith: rgb(0x45496e),
             upper: rgb(0x936b8b),
@@ -34,6 +37,7 @@ impl Light {
             sun: rgb(0xffecc0),
             glow: rgb(0xffae72),
             sunlight: 1.0,
+            sun_direction,
             sun_at: Some((328, 94)),
             night: 0.0,
             cover: 0.38,
@@ -48,6 +52,12 @@ impl Light {
             depth + self.fog * (0.25 + 0.60 * depth),
         )
     }
+}
+
+pub fn sun_direction(screen_x: i32) -> (f32, f32) {
+    let azimuth = 90.0 + ((screen_x - WIDTH / 2) as f64 / 560.0).atan().to_degrees();
+    let angle = azimuth.to_radians();
+    (angle.cos() as f32, angle.sin() as f32)
 }
 
 pub fn backdrop(c: &mut Canvas, light: Light, seed: u64) {
@@ -308,5 +318,22 @@ pub fn waves(c: &mut Canvas, light: Light, seed: u64, seconds: f64, distance: f6
                 }
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sun_direction;
+
+    #[test]
+    fn sun_direction_tracks_the_daily_arc_in_world_space() {
+        let morning = sun_direction(82);
+        let evening = sun_direction(355);
+        for (x, z) in [morning, evening] {
+            assert!((x.hypot(z) - 1.0).abs() < 1e-6);
+            assert!(z > 0.0, "the sun stays on the shore-facing side");
+        }
+        assert!(morning.0 > 0.0);
+        assert!(evening.0 < 0.0);
     }
 }

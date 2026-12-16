@@ -176,6 +176,6 @@ pub fn moment(ride: &Ride) -> String {
         format!(" --train-offset {}", ride.train_offset)
     };
     let still = if ride.still { " --still" } else { "" };
-    format!("windowseat {} --generation {GENERATION} --seed {} --world {} --style {} --weather {} --camera {} --clock-base {} --at {}{schedule}{transfer}{navigation}{contact}{yielding}{still}",
-        ride.mode,ride.seed,ride.region,ride.style,ride.weather,ride.camera,ride.minutes,ride.elapsed)
+    format!("windowseat {} --generation {GENERATION} --seed {} --world {} --weather {} --camera {} --clock-base {} --at {}{schedule}{transfer}{navigation}{contact}{yielding}{still}",
+        ride.mode,ride.seed,ride.region,ride.weather,ride.camera,ride.minutes,ride.elapsed)
 }

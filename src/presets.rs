@@ -29,13 +29,16 @@ macro_rules! presets {
 
 presets!(Region {
     Komorebi => "komorebi", Alpine => "alpine", Nordlys => "nordlys",
-    Riviera => "riviera", Afterglow => "afterglow", Heartland => "heartland", Moorland => "moorland",
 });
-pub use crate::styles::Style;
-presets!(Weather {
-    Auto => "auto", Clear => "clear", PartlyCloudy => "partly-cloudy", Rain => "rain",
-    Fog => "fog", Snow => "snow", Storm => "storm",
-});
+
+impl Region {
+    /// Resolve a material from this world's fixed Nostalgia palette.
+    pub fn material(self, material: crate::palette::Material) -> crate::pixels::Color {
+        crate::palette::material(material, self)
+    }
+}
+
+pub use crate::weather::Weather;
 presets!(Camera {
     Landscape => "landscape", Window => "window", Carriage => "carriage",
     Driver => "driver", Exterior => "exterior", Director => "director",

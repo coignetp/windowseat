@@ -3,7 +3,6 @@ use crate::pixels::{mix, rgb, Canvas, Color, HEIGHT, WIDTH};
 use crate::presets::{Mode, Region};
 use crate::sky::Light;
 use crate::scene::Scene;
-use crate::world::LandmarkKind;
 
 pub fn carriage(c: &mut Canvas, light: Light, seconds: f64) {
     let left = 84;
@@ -247,9 +246,7 @@ pub fn train_body(
     let livery = match region {
         Region::Komorebi => rgb(0x859382),
         Region::Alpine => rgb(0x944f60),
-        Region::Afterglow => rgb(0x8c719c),
-        Region::Heartland => rgb(0xb08559),
-        _ => rgb(0x71879a),
+        Region::Nordlys => rgb(0x71879a),
     };
     let dark = rgb(0x272838);
     let roof = mix(livery, dark, 0.58);
@@ -314,71 +311,6 @@ pub fn train_body(
     }
 }
 
-pub fn tunnel(
-    scene: &mut Canvas,
-    lining: &mut Canvas,
-    spatial: &Scene,
-    light: Light,
-    forward: bool,
-) -> bool {
-    for spot in spatial.district.landmarks {
-        if spot.kind != LandmarkKind::Tunnel {
-            continue;
-        }
-        let dx = spatial.pose.point.x - spot.x;
-        let shade = ((spot.radius - dx.abs()) / 34.0).clamp(0.0, 1.0) as f32;
-        if shade <= 0.0 {
-            continue;
-        }
-        lining.pixels.fill(rgb(0x242233));
-        if forward {
-            tunnel_track(lining, dx, light);
-        } else {
-            for y in (0..HEIGHT).step_by(19) {
-                lining.rect(0, y, WIDTH, 2, rgb(0x363043));
-            }
-            let phase = (dx * 2.4).rem_euclid(155.0) as i32;
-            for lx in (phase - 155..WIDTH).step_by(155) {
-                lining.rect(lx, 57, 9, 3, light.glow);
-                lining.rect(lx - 5, 61, 19, 2, mix(light.glow, rgb(0x26263b), 0.66));
-                lining.rect(lx + 18, 0, 3, HEIGHT, rgb(0x292638));
-            }
-        }
-        for (pixel, &rock) in scene.pixels.iter_mut().zip(&lining.pixels) {
-            *pixel = mix(*pixel, rock, shade);
-        }
-        return shade > 0.7;
-    }
-    false
-}
-
-fn tunnel_track(c: &mut Canvas, dx: f64, light: Light) {
-    let h = crate::sky::HORIZON;
-    let rail = mix(rgb(0x454052), light.glow, 0.42);
-    c.polygon(&[(240, h), (0, 228), (0, HEIGHT), (WIDTH, HEIGHT), (WIDTH, 228)], rgb(0x171728));
-    for i in 0..48 {
-        let depth = 4.0 + (-dx).rem_euclid(1.0) + f64::from(i);
-        let y = (640.0 / depth) as i32;
-        c.rect(240 - y / 3, h + y, 2 * y / 3, (y / 24).max(1), rgb(0x403849));
-    }
-    for side in [-1, 1] {
-        c.line((240, h), (240 + side * 31, HEIGHT), rail);
-        c.line((240, h), (240 + side * 27, HEIGHT), rail);
-        for i in (0..16).rev() {
-            let depth = 2.0 + (-dx).rem_euclid(6.0) + f64::from(i) * 6.0;
-            let r = (730.0 / depth) as i32;
-            let x = 240 + side * r;
-            let y = h - r / 2;
-            let edge = rgb(0x494052);
-            c.line((x, h + r * 3 / 8), (x, y), edge);
-            c.line((x, y), (x - side * r / 3, y - r / 3), edge);
-            c.line((x - side * r / 3, y - r / 3), (240, y - r / 3), edge);
-            let lamp = (r / 30).max(1);
-            c.rect(x - lamp, y, 2 * lamp, lamp, light.glow);
-        }
-    }
-}
-
 pub fn bow(c: &mut Canvas, light: Light, seconds: f64) {
     let y = 218 + (seconds * (1.3)).sin() as i32;
     let deck = mix(rgb(0xa1786c), rgb(0x574758), light.night);
@@ -416,27 +348,14 @@ pub fn side_track(c: &mut Canvas, scene: &Scene, view: &crate::projection::View,
     let brick = mix(rgb(0x625766), rgb(0x37364a), light.night);
     let edge = mix(brick, light.peach, 0.22);
     let steel = mix(brick, light.horizon, 0.33);
-    if scene.district.region == Region::Afterglow {
-        c.rect(0, 216, WIDTH, 9, edge);
-        c.rect(0, 225, WIDTH, 7, brick);
-        let step = x.rem_euclid(101.0) as i32;
-        for px in (-101 + step..WIDTH + 20).step_by(101) {
-            c.polygon(
-                &[(px - 13, 232), (px + 13, 232), (px + 7, 270), (px - 6, 270)],
-                brick,
+    c.rect(0, 214, WIDTH, 15, brick);
+    for y in 219..229 {
+        for px in (y % 7..WIDTH).step_by(5) {
+            c.dot(
+                px,
+                y,
+                mix(brick, edge, unit(scene.district.map.key ^ (px as u64 * 277) ^ y as u64)),
             );
-            c.rect(px + 3, 235, 2, 35, edge);
-        }
-    } else {
-        c.rect(0, 214, WIDTH, 15, brick);
-        for y in 219..229 {
-            for px in (y % 7..WIDTH).step_by(5) {
-                c.dot(
-                    px,
-                    y,
-                    mix(brick, edge, unit(scene.district.map.key ^ (px as u64 * 277) ^ y as u64)),
-                );
-            }
         }
     }
     c.span(0, WIDTH, 219, steel);

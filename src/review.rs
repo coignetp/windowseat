@@ -1,4 +1,3 @@
-use crate::atmosphere;
 use crate::director;
 use crate::presets::{Camera, Weather};
 use crate::simulation::Ride;
@@ -38,15 +37,9 @@ impl Timeline {
             .filter(|spot| (spot.x - train.x).abs() <= spot.radius)
             .min_by(|a, b| (a.x - train.x).abs().total_cmp(&(b.x - train.x).abs()));
         if self.landmark != landmark {
-            if let Some(last) = self.landmark {
-                if last.kind == LandmarkKind::Tunnel {
-                    print_event(ride, "Tunnel exit");
-                }
-            }
             if let Some(next) = landmark {
                 let name = match next.kind {
                     LandmarkKind::Village => "Fishing village",
-                    LandmarkKind::Tunnel => "Tunnel entrance",
                     LandmarkKind::Bridge => "Viaduct",
                     LandmarkKind::Lake => "Lakeshore",
                     LandmarkKind::Woods => "Woodland",
@@ -59,7 +52,7 @@ impl Timeline {
             self.landmark = landmark;
         }
 
-        let weather = atmosphere::conditions(ride).name;
+        let weather = crate::weather::conditions(ride).name;
         if self.weather != Some(weather) {
             print_event(ride, &format!("Weather · {weather}"));
             self.weather = Some(weather);
