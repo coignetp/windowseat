@@ -1,0 +1,524 @@
+use crate::random::{hash, unit};
+use crate::pixels::{mix, rgb, Canvas, Color};
+use crate::presets::Region;
+use crate::sky::Light;
+
+#[derive(Clone, Copy)]
+pub struct Sprite {
+    x: i32,
+    y: i32,
+    scale: f32,
+}
+
+impl Sprite {
+    pub fn new(x: i32, y: i32, scale: f32) -> Self {
+        Self { x, y, scale }
+    }
+
+    fn at(self, x: i32, y: i32) -> (i32, i32) {
+        (
+            self.x + (x as f32 * self.scale).round() as i32,
+            self.y + (y as f32 * self.scale).round() as i32,
+        )
+    }
+
+    fn rect(self, c: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: Color) {
+        let (a, b) = self.at(x, y);
+        let (d, e) = self.at(x + w, y + h);
+        c.rect(a, b, (d - a).max(1), (e - b).max(1), color);
+    }
+
+    fn line(self, c: &mut Canvas, a: (i32, i32), b: (i32, i32), color: Color) {
+        c.line(self.at(a.0, a.1), self.at(b.0, b.1), color);
+    }
+
+    fn poly(self, c: &mut Canvas, shape: &[(i32, i32)], color: Color) {
+        let shape: Vec<_> = shape.iter().map(|p| self.at(p.0, p.1)).collect();
+        c.polygon(&shape, color);
+    }
+
+    fn ellipse(self, c: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: Color) {
+        let (a, b) = self.at(x, y);
+        c.ellipse(
+            a,
+            b,
+            (w as f32 * self.scale).round().max(1.0) as i32,
+            (h as f32 * self.scale).round().max(1.0) as i32,
+            color,
+        );
+    }
+
+    pub fn tree(self, c: &mut Canvas, region: Region, light: Light, key: u64) {
+        let (base, top, leaf) = match region {
+            Region::Alpine | Region::Nordlys | Region::Komorebi => (0x253741, 0x426158, 0x68816c),
+            Region::Riviera => (0x363c32, 0x67734b, 0x9a9761),
+            Region::Heartland => (0x414839, 0x6a764b, 0xa39b60),
+            Region::Moorland => (0x39474a, 0x576a63, 0x81907a),
+            Region::Afterglow => (0x283642, 0x405e60, 0x6c8280),
+        };
+        let tint = |color| light.haze(mix(rgb(color), rgb(0x151d31), light.night * 0.62), 0.04);
+        let (base, top, leaf) = (tint(base), tint(top), tint(leaf));
+        self.rect(c, -2, -33, 3, 33, tint(0x463a43));
+        self.line(c, (0, -21), (1, -3), tint(0x715450));
+        if matches!(region, Region::Alpine | Region::Nordlys)
+            || (region == Region::Komorebi && key % 3 != 0)
+        {
+            let slant = (key % 7) as i32 - 3;
+            let peak = -43 - (key % 12) as i32;
+            for step in (0..5).rev() {
+                let x = slant * (5 - step) / 5;
+                let top_y = peak + step * 6;
+                let width = 4 + step * 2;
+                self.poly(
+                    c,
+                    &[
+                        (x, top_y),
+                        (x - width, top_y + 16),
+                        (x - width + 4, top_y + 15),
+                        (x - 2, top_y + 18),
+                        (x + width - 3, top_y + 16),
+                        (x + width, top_y + 18),
+                    ],
+                    base,
+                );
+                self.poly(
+                    c,
+                    &[
+                        (x, top_y + 1),
+                        (x + width, top_y + 15),
+                        (x + width - 5, top_y + 13),
+                        (x + 1, top_y + 13),
+                        (x - 3, top_y + 12),
+                    ],
+                    top,
+                );
+                self.line(c, (x + 1, top_y + 6), (x + width - 2, top_y + 13), leaf);
+            }
+        } else {
+            for i in 0..10 {
+                let roll = hash(key ^ i);
+                let x = (roll % 27) as i32 - 13;
+                let y = -25 - (roll >> 12) as i32 % 13;
+                let radius = 4 + ((roll >> 22) % 7) as i32;
+                self.line(c, (0, -13), (x, y), base);
+                self.ellipse(c, x, y, radius, 6, base);
+                self.ellipse(c, x + 2, y - 2, radius - 1, 4, top);
+                self.line(c, (x + 1, y - 5), (x + radius / 2 + 1, y - 5), leaf);
+            }
+        }
+    }
+
+    pub fn grass(self, c: &mut Canvas, light: Light, key: u64) {
+        let dark = light.haze(rgb(0x303d42), 0.06);
+        let gold = mix(dark, light.glow, 0.35 - light.night * 0.17);
+        for i in 0..8 {
+            let key = hash(key ^ i);
+            let x = (key % 17) as i32 - 8;
+            let y = -4 - ((key >> 15) % 12) as i32;
+            self.line(c, (x / 3, 0), (x, y), dark);
+            self.line(c, (x, y + 3), (x + 1, y), gold);
+        }
+    }
+
+    pub fn house(self, c: &mut Canvas, region: Region, light: Light, key: u64) {
+        let (wall, roof) = match region {
+            Region::Alpine => (0xc8ad89, 0x6b514a),
+            Region::Nordlys => (0xaf6357, 0x465564),
+            Region::Riviera => (0xddb896, 0xa0574c),
+            Region::Moorland => (0xb4a893, 0x666879),
+            Region::Heartland => (0xc89468, 0x7d5548),
+            Region::Afterglow => (0x74617c, 0x453951),
+            Region::Komorebi => (0xbd9982, 0x5c536a),
+        };
+        let house = |hex| light.haze(mix(rgb(hex), rgb(0x273148), light.night * 0.80), 0.22);
+        let wall = house(wall);
+        let tile = house(roof);
+        let tint = mix(tile, light.glow, 0.26 - light.night * 0.14);
+        let shadow = house(0x46364c);
+        let dusk = 0.24 + unit(key ^ 972) * 0.17;
+        let window = mix(
+            house(0x566373),
+            mix(rgb(0xd79c6f), light.sun, 0.26),
+            crate::world::smooth(f64::from(light.night - dusk) / 0.12) as f32,
+        );
+        let peak = -25 - (key % 6) as i32;
+        let roof = [
+            (-25, -14),
+            (-20, -16),
+            (-10, peak),
+            (10, peak),
+            (22, -17),
+            (25, -16),
+            (26, -14),
+        ];
+        self.rect(c, -21, -15, 43, 15, wall);
+        self.rect(c, -21, -15, 6, 15, mix(wall, shadow, 0.42));
+        self.rect(c, -22, -2, 45, 2, shadow);
+        self.poly(c, &roof, tile);
+        for dy in (peak + 3..-14).step_by(3) {
+            let span = 10 + (dy - peak);
+            self.line(c, (-span, dy), (span, dy), tint);
+            for x in (-span + 1..span).step_by(4) {
+                self.rect(c, x, dy + 1, 1, 1, shadow);
+            }
+        }
+        self.line(c, (-11, peak), (10, peak), tint);
+        self.line(c, (-25, -14), (26, -14), shadow);
+        self.rect(c, -5, -11, 9, 10, shadow);
+        self.rect(c, -4, -10, 7, 6, window);
+        self.rect(c, -1, -10, 1, 6, tile);
+        for x in [-17, 9] {
+            self.rect(c, x, -11, 9, 6, shadow);
+            self.rect(c, x + 1, -10, 7, 4, window);
+            self.rect(c, x + 4, -10, 1, 4, tile);
+            self.rect(c, x - 1, -5, 11, 1, tint);
+        }
+        if key % 4 == 0 {
+            self.rect(c, 5, peak - 7, 4, 8, shadow);
+            self.rect(c, 4, peak - 8, 6, 2, tint);
+        }
+    }
+
+    pub fn person(self, c: &mut Canvas, light: Light, key: u64, pose: crate::animation::PedestrianPose) {
+        let coat = light.haze(
+            rgb([0x8e566d, 0x3c6973, 0xc07d61, 0x606f91][(key % 4) as usize]),
+            0.19,
+        );
+        let dark = light.haze(rgb(0x292a40), 0.10);
+        let skin = light.haze(rgb(0xe4a78a), 0.18);
+        self.rect(c, -2, -13, 4, 4, skin);
+        self.rect(c, -3, -14, 5, 2, dark);
+        self.rect(c, -3, -9, 6, 5, coat);
+        self.rect(c, -4, -8, 2, 4, mix(coat, dark, 0.30));
+        let swing = (pose.stride * 2.0).round() as i32;
+        let lift = pose.lift.round() as i32;
+        let left = (-1 - swing, if swing < 0 { -1 - lift } else { -1 });
+        let right = (1 + swing, if swing > 0 { -1 - lift } else { -1 });
+        self.line(c, (-1, -4), left, dark);
+        self.line(c, (1, -4), right, dark);
+        if key & 3 == 0 {
+            self.rect(c, 2, -7, 4, 4, light.haze(rgb(0xa8826e), 0.18));
+        }
+    }
+
+    pub fn car(self, c: &mut Canvas, light: Light, key: u64) {
+        let body = light.haze(
+            rgb([0x679298, 0xd28572, 0x85637b, 0xedd2a1][(key % 4) as usize]),
+            0.28,
+        );
+        let glass = light.haze(rgb(0x4a556d), 0.16);
+        let dark = light.haze(rgb(0x22263b), 0.10);
+        self.poly(
+            c,
+            &[
+                (-15, -2),
+                (-15, -7),
+                (-8, -8),
+                (-4, -13),
+                (6, -13),
+                (11, -8),
+                (15, -7),
+                (16, -2),
+            ],
+            body,
+        );
+        self.poly(c, &[(-6, -8), (-3, -12), (5, -12), (9, -8)], glass);
+        self.line(c, (1, -12), (1, -8), body);
+        self.rect(c, -14, -6, 3, 2, rgb(0xb94852));
+        self.rect(c, 13, -6, 3, 2, light.sun);
+        self.ellipse(c, -9, -2, 3, 2, dark);
+        self.ellipse(c, 9, -2, 3, 2, dark);
+        if light.night > 0.4 {
+            self.poly(
+                c,
+                &[(15, -4), (40, 0), (34, 1), (14, -2)],
+                mix(body, light.horizon, 0.46),
+            );
+        }
+    }
+
+    pub fn tower(self, c: &mut Canvas, light: Light, key: u64) {
+        let w = 12 + (key % 17) as i32;
+        let h = 47 + ((key >> 14) % 95) as i32;
+        let f = light.haze(
+            rgb([0x565971, 0x655874, 0x465c71, 0x787086][(key % 4) as usize]),
+            0.26,
+        );
+        let dim = mix(f, rgb(0x20243e), 0.44 + light.night * 0.23);
+        let glass = mix(f, light.upper, 0.28);
+        self.rect(c, -w, -h, 2 * w, h, f);
+        self.rect(c, w - 7, -h, 7, h, dim);
+        self.rect(c, -w - 1, -h - 1, 2 * w + 2, 2, glass);
+        self.rect(c, -w + 4, -h - 6, 9, 5, dim);
+        self.line(c, (-w + 7, -h - 6), (-w + 7, -h - 17), glass);
+        for y in (-h + 6..0).step_by(7) {
+            for x in (-w + 3..w - 8).step_by(6) {
+                let roll = unit(hash(key ^ x as u64) ^ y as u64);
+                let glow = light.night + light.cover * 0.22;
+                let window = if roll < glow * 0.69 {
+                    let colors = [light.glow, rgb(0x9bbbe9), rgb(0xf0bb92)];
+                    mix(glass, colors[(key % 3) as usize], 0.42 + roll * 0.55)
+                } else {
+                    dim
+                };
+                self.rect(c, x, y, 3, 3, window);
+            }
+        }
+        if key % 4 == 0 {
+            let neon = mix(
+                f,
+                if key & 4 == 0 {
+                    rgb(0xff6fa7)
+                } else {
+                    rgb(0x77deed)
+                },
+                0.26 + light.night * 0.66,
+            );
+            self.rect(c, -w - 3, -h / 2, 3, 25, neon);
+            for i in 0..5 {
+                self.rect(c, -w - 5, -h / 2 + i * 5 + 1, 5, 1, neon);
+            }
+        }
+    }
+
+    pub fn ferry(self, c: &mut Canvas, direction: i32, light: Light, key: u64) {
+        let at = |dx: i32, dy: i32| self.at(direction * dx, dy);
+        let hull = light.haze(rgb(0x343e59), 0.29);
+        let stripe = light.haze(rgb(0xad655a), 0.36);
+        let cabin = light.haze(rgb(0xf4cb9b), 0.34);
+        let wake = mix(light.water, light.sun, 0.44);
+        let shape = [
+            at(-15, -3),
+            at(-3, -2),
+            at(11, -2),
+            at(17, -4),
+            at(12, 1),
+            at(-9, 1),
+            at(-13, 0),
+        ];
+        c.polygon(&shape, hull);
+        c.line(at(-13, -2), at(13, -2), stripe);
+        let house = [
+            at(-6, -3),
+            at(-6, -6),
+            at(-5, -8),
+            at(3, -8),
+            at(6, -5),
+            at(6, -3),
+        ];
+        c.polygon(&house, cabin);
+        c.line(at(-7, -8), at(4, -8), stripe);
+        c.line(at(-4, -6), at(3, -6), hull);
+        c.line(at(0, -8), at(0, -14), hull);
+        c.line(at(0, -14), at(4, -14), stripe);
+        c.line(at(-11, -3), at(-11, -6), hull);
+        c.line(at(-11, -6), at(-4, -10), hull);
+        c.line(at(8, -4), at(12, -4), cabin);
+        for i in 0..7 {
+            let key = hash(key ^ i);
+            let dx = -17 - i as i32 * 3;
+            let dy = i as i32 % 3 + 1;
+            c.line(
+                at(dx, dy),
+                at(dx - 2 - (key % 6) as i32, dy),
+                mix(light.water, wake, 1.0 - i as f32 * 0.10),
+            );
+        }
+        for dx in [-9, -4, 3, 5, 11] {
+            let (xx, yy) = at(dx, 3);
+            c.blend(xx, yy, stripe, 0.45);
+        }
+    }
+
+    pub fn skiff(self, c: &mut Canvas, light: Light, key: u64) {
+        let hull = light.haze(rgb(0x45495f), 0.29);
+        let cabin = light.haze(rgb(0xf0c5a0), 0.33);
+        let stripe = if key & 1 == 0 {
+            rgb(0xb46760)
+        } else {
+            rgb(0x668483)
+        };
+        self.poly(c, &[(-17, -6), (0, -4), (18, -7), (12, 0), (-11, 0)], hull);
+        self.line(c, (-14, -4), (15, -5), stripe);
+        self.poly(c, &[(-5, -5), (-5, -12), (4, -12), (8, -5)], cabin);
+        self.line(c, (-4, -10), (3, -10), hull);
+        self.line(c, (0, -12), (0, -22), hull);
+        self.line(c, (0, -21), (5, -21), stripe);
+        self.line(c, (-28, 0), (-16, 1), mix(light.water, light.sun, 0.44));
+    }
+
+    pub fn buoy(self, c: &mut Canvas, light: Light, red: bool) {
+        let paint = if red { rgb(0xb26263) } else { rgb(0x628f80) };
+        let dark = light.haze(paint, 0.26);
+        self.ellipse(c, 0, -1, 5, 2, dark);
+        self.rect(c, -2, -10, 4, 10, dark);
+        self.rect(c, -1, -10, 2, 2, mix(paint, light.sun, 0.57));
+        self.line(c, (-4, 1), (3, 1), mix(light.water, light.sun, 0.37));
+    }
+
+    pub fn streetlamp(self, c: &mut Canvas, light: Light) {
+        let pole = light.haze(rgb(0x484759), 0.17);
+        let rim = mix(pole, light.horizon, 0.27);
+        let bulb = mix(rgb(0xd5b28a), light.sun, 0.40);
+        self.rect(c, -2, -29, 2, 29, pole);
+        self.line(c, (-1, -30), (3, -34), rim);
+        self.rect(c, 3, -34, 8, 2, pole);
+        self.rect(c, 4, -32, 6, 1, bulb);
+        self.rect(c, -3, -5, 4, 5, rim);
+        let power = crate::world::smooth((f64::from(light.night) - 0.30) / 0.18) as f32;
+        if power > 0.0 {
+            for dx in -7..16 {
+                for dy in 0..7 {
+                    let (x, y) = self.at(dx, dy - 31);
+                    let strength = (1.0 - (dx - 7).abs() as f32 / 15.0) * (1.0 - dy as f32 / 8.0);
+                    c.blend(x, y, bulb, strength * light.night * power * 0.37);
+                }
+            }
+        }
+    }
+
+    pub fn verge(self, c: &mut Canvas, light: Light, key: u64) {
+        let stems = light.haze(rgb(0x5f705d), 0.16);
+        let petal = light.haze(rgb(if key & 1 == 0 { 0xcda77f } else { 0xbb8691 }), 0.13);
+        for i in 0..6 {
+            let hash = crate::random::hash(key ^ i);
+            let x = (hash % 23) as i32 - 11;
+            let y = -5 - ((hash >> 12) % 12) as i32;
+            self.line(c, (x / 2, 0), (x, y), stems);
+            if hash & 3 != 0 {
+                self.rect(c, x, y, 2, 2, petal);
+            }
+        }
+    }
+
+    pub fn station_shelter(self, c: &mut Canvas, light: Light, design: usize) {
+        let beam = light.haze(rgb([0x534752, 0x40595f, 0x694751][design]), 0.17);
+        let timber = light.haze(rgb([0xa78979, 0x8b9b8a, 0xb38d79][design]), 0.21);
+        let tile = light.haze(rgb([0x655f75, 0x47727c, 0x8f6266][design]), 0.22);
+        let glass = mix(
+            light.haze(rgb(0x80999e), 0.36),
+            rgb([0xe3aa73, 0xd3c09a, 0xe5a582][design]),
+            light.night * 0.77,
+        );
+        let sign = mix(rgb(0xd0b391), light.sun, 0.33);
+        self.rect(c, -29, -24, 52, 22, beam);
+        self.rect(c, -26, -21, 46, 16, timber);
+        self.rect(c, -23, -19, 29, 11, glass);
+        self.rect(c, -21, -19, 25, 2, mix(glass, sign, light.night * 0.62));
+        for x in [-23, -14, -5, 4] {
+            self.rect(c, x, -19, 1, 11, beam);
+        }
+        self.line(c, (-22, -13), (4, -18), mix(glass, sign, 0.37));
+        self.rect(c, 10, -20, 8, 7, sign);
+        self.rect(c, 11, -18, 6, 1, beam);
+        self.rect(c, 11, -16, 5, 1, beam);
+        self.poly(
+            c,
+            &[(-33, -23), (-28, -28), (20, -30), (27, -25), (26, -22)],
+            tile,
+        );
+        self.line(c, (-28, -28), (20, -30), timber);
+        if design == 2 {
+            self.line(c, (-30, -25), (24, -27), mix(tile, beam, 0.49));
+            self.line(c, (-32, -24), (26, -26), timber);
+        }
+        self.line(c, (-33, -23), (26, -24), beam);
+        self.rect(c, -30, -24, 2, 24, beam);
+        self.rect(c, 22, -24, 2, 24, beam);
+        self.rect(c, -23, -7, 31, 2, beam);
+        self.rect(c, -21, -5, 2, 5, timber);
+        self.rect(c, 5, -5, 2, 5, timber);
+        self.rect(c, 27, -18, 7, 18, rgb(0x87536b));
+        self.rect(c, 28, -17, 5, 8, sign);
+        self.rect(c, 28, -15, 4, 1, rgb(0x9d7380));
+        self.rect(c, 29, -5, 3, 2, beam);
+    }
+
+    pub fn station_flag(self, c: &mut Canvas, light: Light, offsets: [f64; 4]) {
+        let pole = light.haze(rgb(0x443c50), 0.16);
+        let fabric = mix(rgb(0xb04844), pole, light.night * 0.58);
+        let stripe = mix(fabric, light.sun, 0.74);
+        self.line(c, (0, 0), (0, -32), pole);
+        self.ellipse(c, 0, -32, 1, 1, stripe);
+        for (i, wave) in offsets.windows(2).enumerate() {
+            let left = i as i32 * 5;
+            let right = left + 5;
+            let a = -30 + wave[0].round() as i32;
+            let b = -30 + wave[1].round() as i32;
+            self.poly(c, &[(left, a), (right, b), (right, b + 9), (left, a + 9)], fabric);
+            self.line(c, (left, a + 4), (right, b + 4), stripe);
+        }
+    }
+
+    pub fn station_sign(self, c: &mut Canvas, light: Light, name: &str) {
+        let dark = light.haze(rgb(0x534553), 0.18);
+        let white = mix(light.horizon, rgb(0xe4caa7), 0.60);
+        let text_width = (name.chars().count().min(24) * 4) as i32;
+        let width = (text_width + 6).max(28);
+        let left = -width / 2;
+        self.rect(c, left + 4, -15, 2, 15, dark);
+        self.rect(c, left + width - 6, -15, 2, 15, dark);
+        self.rect(c, left, -21, width, 10, dark);
+        self.rect(c, left + 1, -20, width - 2, 8, white);
+        let (x, y) = self.at(-text_width / 2, -19);
+        if self.scale > 0.88 {
+            lettering(c, x, y, name, dark);
+        }
+        self.rect(c, left + 1, -13, width - 2, 1, rgb(0x826173));
+    }
+
+    pub fn silo(self, c: &mut Canvas, light: Light) {
+        let wall = light.haze(rgb(0xb7a99a), 0.30);
+        let dim = light.haze(rgb(0x6e656d), 0.20);
+        for x in [-18, 0, 18] {
+            self.ellipse(c, x, -35, 9, 6, wall);
+            self.rect(c, x - 9, -35, 18, 35, wall);
+            self.rect(c, x + 4, -35, 5, 35, dim);
+            self.rect(c, x - 5, -32, 1, 30, mix(wall, light.sun, 0.3));
+        }
+        self.rect(c, -19, -44, 37, 2, dim);
+        self.line(c, (-13, -43), (-18, -35), dim);
+    }
+}
+
+pub fn lettering(c: &mut Canvas, x: i32, y: i32, name: &str, color: Color) {
+    for (i, ch) in name.chars().take(24).enumerate() {
+        let bits = match ch.to_ascii_uppercase() {
+            'A' => [2, 5, 7, 5, 5],
+            'B' => [6, 5, 6, 5, 6],
+            'C' => [3, 4, 4, 4, 3],
+            'D' => [6, 5, 5, 5, 6],
+            'E' => [7, 4, 6, 4, 7],
+            'F' => [7, 4, 6, 4, 4],
+            'G' => [3, 4, 5, 5, 3],
+            'H' => [5, 5, 7, 5, 5],
+            'I' => [7, 2, 2, 2, 7],
+            'J' => [1, 1, 1, 5, 2],
+            'K' => [5, 5, 6, 5, 5],
+            'L' => [4, 4, 4, 4, 7],
+            'M' => [5, 7, 7, 5, 5],
+            'N' => [5, 7, 7, 7, 5],
+            'O' => [2, 5, 5, 5, 2],
+            'P' => [6, 5, 6, 4, 4],
+            'Q' => [2, 5, 5, 6, 3],
+            'R' => [6, 5, 6, 5, 5],
+            'S' => [3, 4, 2, 1, 6],
+            'T' => [7, 2, 2, 2, 2],
+            'U' | 'ü' => [5, 5, 5, 5, 7],
+            'V' => [5, 5, 5, 5, 2],
+            'W' => [5, 5, 7, 7, 5],
+            'X' => [5, 5, 2, 5, 5],
+            'Y' => [5, 5, 2, 2, 2],
+            'Z' => [7, 1, 2, 4, 7],
+            ' ' => [0; 5],
+            _ => [7, 1, 2, 0, 2],
+        };
+        for (row, value) in bits.into_iter().enumerate() {
+            for column in 0..3 {
+                if value & (4 >> column) != 0 {
+                    c.dot(x + i as i32 * 4 + column, y + row as i32, color);
+                }
+            }
+        }
+    }
+}

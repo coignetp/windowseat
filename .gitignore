@@ -1,0 +1,6 @@
+/target/
+/windowseat-state.json
+/windowseat-state.json.lock
+/windowseat-state.json.tmp-*
+/windowseat-*.png
+/review/

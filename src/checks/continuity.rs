@@ -1,0 +1,219 @@
+use super::{atmosphere, Camera, Mode, Region, Renderer, Ride, Weather, World};
+use crate::pixels::{mix, Canvas};
+use crate::{projection::View, render::LiveView, scene::Scene, sky};
+use std::time::{Duration, Instant};
+
+#[test]
+fn boarding_preserves_world_time_and_replays_the_same_schedule() {
+    let mut ride = Ride::default();
+    ride.change_mode(Mode::Walk);
+    ride.elapsed = 496.25;
+    let before = ride.pose().point;
+    let light = atmosphere::light(&ride, atmosphere::conditions(&ride));
+    ride.change_mode(Mode::Train);
+    assert_eq!(ride.elapsed, 496.25);
+    assert!((ride.pose().point.x - before.x).abs() < 1e-7);
+    assert!(atmosphere::light(&ride, atmosphere::conditions(&ride)) == light);
+    assert!(crate::persistence::moment(&ride).contains(" --train-offset "));
+    let saved = serde_json::to_string(&ride).unwrap();
+    let mut restored: Ride = serde_json::from_str(&saved).unwrap();
+    for time in [500.0, 1000.0, 496.25] {
+        ride.elapsed = time;
+        restored.elapsed = time;
+        assert_eq!(ride.pose().point, restored.pose().point);
+        assert_eq!(ride.train().eta, restored.train().eta);
+    }
+}
+
+#[test]
+fn seeking_into_director_dissolve_matches_playback_and_both_live_views() {
+    let mut ride = Ride {
+        camera: Camera::Director,
+        ..Ride::default()
+    };
+    let approach = ride.train().next.arrival - 49.0;
+    let sample = |ride: &Ride, renderer: &mut Renderer| {
+        let mut pixels = Vec::new();
+        renderer.frame(ride, 160, 90, &mut pixels);
+        pixels
+    };
+    let mut renderer = Renderer::new(&ride, true);
+    for step in 0..=4 {
+        ride.elapsed = approach + f64::from(step) * 0.3;
+        let actual = sample(&ride, &mut renderer);
+        let fresh = sample(&ride, &mut Renderer::new(&ride, false));
+        assert!(actual == fresh);
+        let manual = |camera| Ride { camera, ..ride.clone() };
+        let from = sample(&manual(Camera::Window), &mut renderer);
+        let to = sample(&manual(Camera::Driver), &mut renderer);
+        assert!(from != to);
+        let weight = crate::world::smooth(f64::from(step) / 4.0) as f32;
+        for ((&a, &b), &value) in from.iter().zip(&to).zip(&actual) {
+            assert_eq!(mix([a; 3], [b; 3], weight)[0], value, "step {step}");
+        }
+    }
+}
+
+#[test]
+fn interrupted_live_changes_restart_from_the_displayed_frame_while_paused() {
+    let mut ride = Ride::default();
+    let mut live = LiveView::new(&ride, true);
+    let mut pixels = Vec::new();
+    let start = Instant::now();
+    let size = (160, 90);
+    live.frame(&ride, start, size, &mut pixels);
+    let first = pixels.clone();
+    live.change(start, Some(ride.camera));
+    ride.camera = Camera::Carriage;
+    let middle = start + Duration::from_millis(275);
+    live.frame(&ride, middle, size, &mut pixels);
+    assert!(pixels != first);
+    let shown = pixels.clone();
+    live.change(middle, Some(ride.camera));
+    ride.camera = Camera::Exterior;
+    live.frame(&ride, middle, size, &mut pixels);
+    assert!(pixels == shown);
+    live.frame(&ride, start + Duration::from_secs(1), size, &mut pixels);
+    assert!(!live.changing());
+    let mut expected = Vec::new();
+    Renderer::new(&ride, true).frame(&ride, size.0, size.1, &mut expected);
+    assert!(pixels == expected);
+}
+
+#[test]
+fn water_and_cloud_cycles_do_not_reset_the_whole_layer() {
+    let light = sky::Light::sunset();
+    let mut a = Canvas::new();
+    let mut b = Canvas::new();
+    sky::waves(&mut a, light, 1984, 3599.9999, 0.0);
+    sky::waves(&mut b, light, 1984, 3600.0001, 0.0);
+    let changed = |a: &Canvas, b: &Canvas| {
+        a.pixels.iter().zip(&b.pixels).filter(|(x, y)| x != y).count()
+    };
+    let water_delta = changed(&a, &b);
+    assert!(
+        water_delta < 100,
+        "seed 1984, water at 3600s changed {water_delta} pixels, expected <100. \
+         Replay with cargo test water_and_cloud_cycles"
+    );
+    a.pixels.fill([0; 3]);
+    b.pixels.fill([0; 3]);
+    let mut clear = light;
+    clear.cover = 0.0;
+    let wrap = 730.0 / 0.58;
+    sky::clouds(&mut a, clear, 1984, wrap - 0.001);
+    sky::clouds(&mut b, clear, 1984, wrap + 0.001);
+    let cloud_delta = changed(&a, &b);
+    assert!(
+        cloud_delta < 500,
+        "seed 1984, clouds at {wrap}s changed {cloud_delta} pixels, expected <500. \
+         Replay with cargo test water_and_cloud_cycles"
+    );
+}
+
+#[test]
+fn storm_tint_changes_gradually() {
+    let mut ride = Ride {
+        weather: Weather::Storm,
+        ..Ride::default()
+    };
+    let weather = atmosphere::conditions(&ride);
+    let dusk = 1136.0 + 94.0 * (0.60 - 0.45) / 0.55;
+    ride.minutes = dusk - 0.01;
+    let before = atmosphere::light(&ride, weather);
+    ride.minutes = dusk + 0.01;
+    let after = atmosphere::light(&ride, weather);
+    for (a, b) in before.zenith.into_iter().zip(after.zenith) {
+        assert!(a.abs_diff(b) <= 2);
+    }
+}
+
+#[test]
+fn station_flag_keeps_its_anchor_and_replays_its_phase() {
+    use crate::scene::Object;
+
+    let mut ride = Ride::default();
+    ride.elapsed = ride.train().next.arrival;
+    let mut world = World::new(ride.seed, ride.region);
+    let mut flag = |ride: &Ride| {
+        let scene = Scene::sample(&mut world, ride);
+        scene.objects.iter().find_map(|placed| {
+            if let Object::Attachment(pose) = placed.object {
+                if (placed.point.x - scene.pose.point.x).abs() < 65.0 {
+                    return Some((placed.point, placed.altitude, pose));
+                }
+            }
+            None
+        }).expect("station flag during dwell")
+    };
+    let initial = flag(&ride);
+    let saved = serde_json::to_string(&ride).unwrap();
+    ride.camera = Camera::Driver;
+    assert_eq!(flag(&ride), initial);
+    ride.elapsed += 0.25;
+    let later = flag(&ride);
+    assert_eq!((initial.0, initial.1), (later.0, later.1));
+    assert_ne!(initial.2, later.2);
+    assert_eq!(flag(&serde_json::from_str(&saved).unwrap()), initial);
+}
+
+#[test]
+fn bridge_moves_through_the_frame_at_both_abutments() {
+    let mut world = World::new(1984, Region::Komorebi);
+    let ride = Ride::default();
+    let mut scene = Scene::sample(&mut world, &ride);
+    let bridge = scene.district.landmarks.into_iter()
+        .find(|spot| spot.kind == crate::world::LandmarkKind::Bridge)
+        .unwrap();
+    for x in [bridge.x - bridge.radius, bridge.x + bridge.radius] {
+        let mut span = |position| {
+            scene.pose.point.x = position;
+            let view = View::new(scene.pose, Mode::Train, Camera::Exterior, &scene.district);
+            view.bridge_span(&scene.district).unwrap()
+        };
+        let a = span(x - 0.01);
+        let b = span(x + 0.01);
+        assert!(a.start.abs_diff(b.start) <= 1 && a.end.abs_diff(b.end) <= 1);
+        assert!(a.start == 240 || a.end == 240);
+    }
+}
+
+#[test]
+fn camera_switches_preserve_moving_objects_and_both_ferries_stay_on_water() {
+    use crate::scene::Object;
+    use crate::world::FeatureKind;
+
+    let mut ride = Ride::default();
+    let mut world = World::new(ride.seed, ride.region);
+    let sample = |scene: &Scene| {
+        let mut actors = Vec::new();
+        let mut ferries = 0;
+        for placed in &scene.objects {
+            let key = match placed.object {
+                Object::Ferry(_, key) => {
+                    let banks = scene.district.map.section(placed.point.x);
+                    assert!((banks.shore..banks.opposite).contains(&placed.point.z));
+                    ferries += 1;
+                    key
+                }
+                Object::Feature(f, _) if matches!(f.kind, FeatureKind::Car | FeatureKind::Person) => f.key,
+                _ => continue,
+            };
+            actors.push((key, placed.point, placed.altitude));
+        }
+        assert_eq!(ferries, 2);
+        assert!(actors.len() > ferries);
+        actors
+    };
+    ride.still = true;
+    let opening = sample(&Scene::sample(&mut world, &ride));
+    for elapsed in [1.0, 60.0, 270.0, 1800.0] {
+        ride.elapsed = elapsed;
+        ride.camera = Camera::Window;
+        let side = sample(&Scene::sample(&mut world, &ride));
+        ride.camera = Camera::Driver;
+        let forward = sample(&Scene::sample(&mut world, &ride));
+        assert_eq!(side, forward);
+        assert_ne!(side, opening);
+    }
+}

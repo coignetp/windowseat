@@ -1,0 +1,719 @@
+use crate::atmosphere::Conditions;
+use crate::geography::{Point, Section};
+use crate::navigation::Pose;
+use crate::random::{hash, unit};
+use crate::pixels::{mix, rgb, Canvas, Color, HEIGHT, WIDTH};
+use crate::presets::{Camera, Mode, Region};
+use crate::scene::{District, Object, Scene};
+use crate::sky::{Light, HORIZON};
+use crate::sprites::Sprite;
+use crate::world::{Feature, FeatureKind, LandmarkKind};
+
+const FOCAL: f64 = 183.0;
+const SIDE_FOCAL: f64 = 560.0;
+
+pub struct View {
+    heading: f64,
+    pub broadside: bool,
+    focal: f64,
+    setback: f64,
+    height: f64,
+    near: f64,
+    eye: Point,
+    sin: f64,
+    cos: f64,
+    altitude: f64,
+    screen_direction: f64,
+}
+
+impl View {
+    pub fn new(pose: Pose, mode: Mode, camera: Camera, district: &District) -> Self {
+        let broadside = mode == Mode::Train && camera != Camera::Driver;
+        let turn = match camera {
+            _ if broadside => 90.0,
+            Camera::Window => 90.0,
+            Camera::Carriage => -90.0,
+            Camera::Exterior => 37.0,
+            _ => 0.0,
+        };
+        let heading = (pose.heading + turn).rem_euclid(360.0);
+        let (sin, cos) = heading.to_radians().sin_cos();
+        // Pull the panoramic lens back while clipping everything behind the track.
+        let setback: f64 = if broadside { 170.0 } else { 0.0 };
+        let focal = if broadside { SIDE_FOCAL } else { FOCAL };
+        let height = match (camera, mode) {
+            (Camera::Exterior, Mode::Train) => 81.0 * setback / focal,
+            _ if broadside => 41.0,
+            (Camera::Exterior, _) => 7.5,
+            (Camera::Driver, Mode::Walk) => 1.65,
+            (Camera::Driver, Mode::Drive) => 1.45,
+            (Camera::Driver, Mode::Sail) => 2.2,
+            (_, Mode::Walk) => 2.8,
+            (_, Mode::Drive) => 2.45,
+            (_, Mode::Sail) => 3.8,
+            (_, Mode::Train) => 3.5,
+        };
+        Self {
+            heading,
+            broadside,
+            focal,
+            height,
+            setback,
+            near: if camera == Camera::Exterior && broadside {
+                // Include the foreground below the train.
+                setback * 0.56
+            } else {
+                setback.max(1.85)
+            },
+            eye: Point {
+                x: pose.point.x - cos * setback,
+                z: pose.point.z - sin * setback,
+            },
+            sin,
+            cos,
+            altitude: height
+                + district
+                    .elevation(pose.point, district.map.section(pose.point.x))
+                    .meters,
+            screen_direction: if mode == Mode::Train && camera == Camera::Window {
+                -1.0
+            } else {
+                1.0
+            },
+        }
+    }
+
+    /// Sun positions in the original artwork are relative to the coast (+Z).
+    pub fn lighting(&self, mut light: Light) -> Light {
+        if let Some((x, y)) = light.sun_at {
+            let azimuth = 90.0 + (f64::from(x - WIDTH / 2) / SIDE_FOCAL).atan().to_degrees();
+            let angle = (azimuth - self.heading + 180.0).rem_euclid(360.0) - 180.0;
+            let limit = (f64::from(WIDTH / 2 + 190) / self.focal).atan().to_degrees();
+            light.sun_at = (angle.abs() < limit).then(|| {
+                let position =
+                    WIDTH / 2 + (angle.to_radians().tan() * self.focal).round() as i32;
+                (
+                    if self.screen_direction < 0.0 {
+                        WIDTH - 1 - position
+                    } else {
+                        position
+                    },
+                    y,
+                )
+            });
+        }
+        light
+    }
+
+    pub fn lateral(&self) -> f64 {
+        self.sin
+    }
+
+    /// Along-track projection used by the illustrated foreground of a side shot.
+    pub fn track_x(&self, x: f64) -> i32 {
+        debug_assert!(self.broadside);
+        (f64::from(WIDTH) / 2.0
+            + self.screen_direction * (self.eye.x - x) * self.track_scale())
+            .round() as i32
+    }
+
+    pub fn track_scale(&self) -> f64 {
+        debug_assert!(self.broadside);
+        self.focal / self.setback
+    }
+
+    pub fn screen_direction(&self) -> f64 {
+        self.screen_direction
+    }
+
+    pub fn bridge_span(&self, district: &District) -> Option<std::ops::Range<i32>> {
+        district.landmarks.iter().find_map(|spot| {
+            if spot.kind != LandmarkKind::Bridge {
+                return None;
+            }
+            let start = self.track_x(spot.x + spot.radius);
+            let end = self.track_x(spot.x - spot.radius);
+            (start < WIDTH + 10 && end > -10).then_some(start..end)
+        })
+    }
+
+    fn ray(&self, depth: f64, column: i32) -> Point {
+        let side = self.screen_direction
+            * (f64::from(column - WIDTH / 2) + 0.5)
+            * depth
+            / self.focal;
+        Point {
+            x: self.eye.x + depth * self.cos - side * self.sin,
+            z: self.eye.z + depth * self.sin + side * self.cos,
+        }
+    }
+
+    fn project_height(&self, altitude: f64, depth: f64) -> i32 {
+        (f64::from(HORIZON) + (self.altitude - altitude) * self.focal / depth).floor() as i32
+    }
+
+    fn project(&self, p: Point, altitude: f64) -> Option<(f64, i32, i32, f32)> {
+        let dx = p.x - self.eye.x;
+        let dz = p.z - self.eye.z;
+        let depth = dx * self.cos + dz * self.sin;
+        if !(self.near.max(2.1)..1280.0).contains(&depth) {
+            return None;
+        }
+        let across = dz * self.cos - dx * self.sin;
+        let px = f64::from(WIDTH) / 2.0
+            + self.screen_direction * across * self.focal / depth;
+        if !(-100.0..f64::from(WIDTH) + 100.0).contains(&px) {
+            return None;
+        }
+        let y = self.project_height(altitude, depth);
+        Some((depth, px as i32, y, (self.focal / depth) as f32))
+    }
+}
+
+struct GroundColors {
+    grass: Color,
+    grass_light: Color,
+    gravel: Color,
+    road: Color,
+    line: Color,
+    rail: Color,
+    bank: Color,
+    wood: Color,
+    soil: Color,
+    crop: Color,
+    reflect: Color,
+    platform: Color,
+    boundary: Color,
+    night_rain: f32,
+    night: f32,
+    stone: Color,
+    snow: Color,
+}
+
+impl GroundColors {
+    fn new(region: Region, light: Light, weather: Conditions) -> Self {
+        let natural = match region {
+            Region::Komorebi => 0x64795b,
+            Region::Alpine => 0x628471,
+            Region::Nordlys => 0x566e64,
+            Region::Riviera => 0x8c8a61,
+            Region::Afterglow => 0x52596c,
+            Region::Heartland => 0x907954,
+            Region::Moorland => 0x687d66,
+        };
+        let shade = |hex| mix(rgb(hex), rgb(0x282f43), light.night * 0.68);
+        let grass = mix(shade(natural), shade(0xc0c7ca), weather.snow * 0.68);
+        Self {
+            grass,
+            grass_light: mix(grass, light.horizon, 0.26),
+            gravel: shade(0x918174),
+            road: shade(if weather.rain > 0.5 {
+                0x545365
+            } else {
+                0x67636a
+            }),
+            line: shade(0xc5ac85),
+            rail: shade(0xc7b29f),
+            bank: shade(0xa89876),
+            wood: shade(0x94766b),
+            soil: shade(if region == Region::Riviera {
+                0x9b8064
+            } else {
+                0x756b56
+            }),
+            crop: mix(
+                shade(if region == Region::Heartland {
+                    0xb5a168
+                } else {
+                    0x7d9262
+                }),
+                grass,
+                0.24,
+            ),
+            reflect: mix(light.water, light.horizon, 0.26 + weather.rain * 0.18),
+            platform: mix(shade(0xa6a09a), shade(0xd0d0cc), weather.snow * 0.54),
+            boundary: shade(0xd1ad6e),
+            night_rain: light.night * weather.rain,
+            night: light.night,
+            snow: shade(0xd0d0ce),
+            stone: shade(match region {
+                Region::Riviera | Region::Heartland => 0x9a796e,
+                Region::Alpine | Region::Nordlys => 0x818893,
+                Region::Komorebi | Region::Afterglow | Region::Moorland => 0x847978,
+            }),
+        }
+    }
+
+    fn at(&self, point: Point, section: Section, district: &District) -> Option<Color> {
+        let Point { x, z } = point;
+        let station = district.station_distance(x);
+        let junction = district.junction_distance(x, station);
+        let from_shore = z - section.shore;
+        let from_bank = section.opposite - z;
+        if junction < 3.2 && (-9.0..18.0).contains(&from_shore) {
+            let slats = if z.rem_euclid(1.05) < 0.21 { 0.35 } else { 0.0 };
+            return Some(mix(self.wood, self.gravel, slats));
+        }
+        if from_shore > 0.0 && from_bank > 0.0 {
+            return if from_shore.min(from_bank) < 1.05 {
+                Some(self.bank)
+            } else {
+                None
+            };
+        }
+        let main = (z - section.road).abs();
+        let inland = (z - section.inland).abs();
+        let crossing = junction < 3.7 && z >= section.inland - 2.8 && z <= section.path;
+        let far_road = (z - (section.opposite + 9.0)).abs() < 3.0;
+        if station < 66.0 && (3.15..=13.5).contains(&z) && junction > 3.7 {
+            let yellow = (3.5..4.0).contains(&z);
+            let edge = (3.15..3.5).contains(&z) || (13.05..13.5).contains(&z);
+            let joint = x.rem_euclid(5.5) < 0.17 || z.rem_euclid(2.4) < 0.10;
+            let pool = (1.0 - station as f32 / 53.0).clamp(0.0, 1.0) * self.night;
+            let paved = mix(self.platform, rgb(0xb39472), pool * 0.49);
+            return Some(if yellow {
+                self.boundary
+            } else if edge || joint {
+                mix(paved, self.road, 0.40)
+            } else {
+                paved
+            });
+        }
+        let rails = z.abs();
+        if rails < 2.15 {
+            return Some(if (0.66..0.88).contains(&rails) {
+                self.rail
+            } else if crossing {
+                self.road
+            } else if x.rem_euclid(2.2) < 0.48 {
+                mix(self.road, self.wood, 0.49)
+            } else {
+                self.gravel
+            });
+        }
+        if main < 4.6 || inland < 3.8 || crossing || far_road {
+            let crosswalk = station < 5.2
+                && main < 4.5
+                && (1.0..5.2).contains(&station)
+                && x.rem_euclid(1.45) < 0.56;
+            let stripe = main < 0.13 && x.rem_euclid(13.0) < 4.5;
+            let edge = (4.28..4.53).contains(&main);
+            if stripe || edge || crosswalk {
+                return Some(self.line);
+            }
+            let mut road = self.road;
+            if self.night_rain > 0.25 && main < 4.6 {
+                let lamp = (x / 34.0).floor() as i64;
+                let key = hash(district.map.key ^ lamp as u64 ^ 0x9be2);
+                let from_lamp = x - (lamp as f64 * 34.0 + f64::from(unit(key)) * 8.0);
+                if (0.0..18.0).contains(&from_lamp) && from_lamp.rem_euclid(1.7) < 0.7 {
+                    let reflection = (1.0 - from_lamp as f32 / 18.0)
+                        * (f32::from((z * 3.0).rem_euclid(4.0) < 1.9) * 0.20 + 0.07);
+                    let hue = if lamp & 1 == 0 {
+                        self.boundary
+                    } else {
+                        mix(self.reflect, rgb(0xcd80a0), 0.50)
+                    };
+                    road = mix(road, hue, reflection * self.night_rain);
+                }
+            }
+            return Some(road);
+        }
+        if (z - section.path).abs() < 1.65 {
+            return Some(self.gravel);
+        }
+        if from_shore.abs().min(from_bank.abs()) < 2.55 {
+            return Some(self.bank);
+        }
+        let cell_x = (x / 8.0).floor() as i64 as u64;
+        let cell_z = (z / 5.0).floor() as i64 as u64;
+        let tile = hash(district.map.key ^ cell_x.wrapping_mul(0x9e3779b97f4a7c15) ^ cell_z);
+        let detail =
+            hash(tile ^ (x * 1.65).floor() as i64 as u64 ^ (z * 3.0).floor() as i64 as u64);
+        let grain = unit(tile) * 0.45 + unit(detail) * 0.23;
+        if let Some(color) = self.parcel(point, section, district, station, grain) {
+            return Some(color);
+        }
+        let hedge = z < section.inland - 8.0 && z.rem_euclid(23.0) < 1.15;
+        Some(if hedge {
+            mix(self.grass, self.road, 0.31)
+        } else {
+            mix(self.grass, self.grass_light, grain)
+        })
+    }
+
+    fn parcel(
+        &self,
+        point: Point,
+        section: Section,
+        district: &District,
+        station: f64,
+        grain: f32,
+    ) -> Option<Color> {
+        let Point { x, z } = point;
+        if z > section.shore {
+            return None;
+        }
+        let town = station < 355.0
+            || district.landmarks.iter().any(|spot| {
+                matches!(spot.kind, LandmarkKind::Village | LandmarkKind::City)
+                    && (x - spot.x).abs() < spot.radius * 0.76
+            });
+        if district.region == Region::Afterglow || town {
+            let paved = if district.region == Region::Afterglow {
+                z > section.inland - 65.0
+            } else {
+                (z - section.road).abs() < 15.0 || (z - 11.0).abs() < 4.5 && station < 112.0
+            };
+            if paved {
+                let slab = x.rem_euclid(2.8) < 0.13 || z.rem_euclid(2.3) < 0.13;
+                return Some(mix(
+                    self.platform,
+                    self.road,
+                    if slab { 0.55 } else { 0.29 + grain * 0.21 },
+                ));
+            }
+        }
+        let fields = district
+            .landmarks
+            .iter()
+            .any(|spot| spot.kind == LandmarkKind::Fields && (x - spot.x).abs() < spot.radius);
+        let inland = z < section.inland - 5.0;
+        if district.region == Region::Komorebi
+            && !town
+            && z > 9.0
+            && z < section.path - 5.0
+            && (fields || (x / 910.0).floor().rem_euclid(3.0) == 1.0)
+        {
+            let bank = x.rem_euclid(34.0) < 1.20 || z.rem_euclid(18.9) < 1.40;
+            let seedlings = z.rem_euclid(1.7) < 0.53 && (x + z * 0.23).rem_euclid(1.9) < 1.08;
+            let ripple = (x * 0.8 + z * 2.7).rem_euclid(11.0) < 0.80;
+            return Some(if bank {
+                mix(self.grass, self.soil, 0.46)
+            } else if seedlings {
+                mix(self.crop, self.grass_light, grain * 0.34)
+            } else {
+                mix(
+                    self.reflect,
+                    self.grass,
+                    if ripple { 0.17 } else { 0.39 + grain * 0.32 },
+                )
+            });
+        }
+        if inland && (fields || matches!(district.region, Region::Riviera | Region::Heartland)) {
+            let headland = x.rem_euclid(81.0) < 1.35 || z.rem_euclid(55.0) < 1.3;
+            let row = (z + x * 0.096).rem_euclid(3.7);
+            return Some(if headland {
+                self.gravel
+            } else if row < 2.45 {
+                mix(self.crop, self.grass_light, grain * 0.35)
+            } else {
+                mix(self.soil, self.grass, grain * 0.54)
+            });
+        }
+        if inland && district.region == Region::Moorland && (z - x * 0.037).rem_euclid(23.0) < 1.0 {
+            return Some(mix(self.gravel, self.soil, grain * 0.78));
+        }
+        None
+    }
+}
+
+fn paint_terrain(
+    c: &mut Canvas,
+    view: &View,
+    district: &District,
+    colors: &GroundColors,
+    light: Light,
+) {
+    c.begin_terrain();
+    let mut ceiling = [HEIGHT; WIDTH as usize];
+    let mut depth = view.near;
+    while depth < 1450.0 {
+        let haze = 0.10 + ((depth - view.near) / 430.0_f64).min(1.0) as f32 * 0.62 + light.fog * 0.23;
+        let along_track =
+            (view.sin.abs() < 1e-8).then(|| district.map.section(view.eye.x + view.cos * depth));
+        for (column, end) in ceiling.iter_mut().enumerate() {
+            if *end == 0 {
+                continue;
+            }
+            let point = view.ray(depth, column as i32);
+            let section = along_track.unwrap_or_else(|| district.map.section(point.x));
+            let height = district.elevation(point, section);
+            let row = view.project_height(height.meters, depth).max(0);
+            if row >= *end {
+                continue;
+            }
+            let color = colors.at(point, section, district).map(|color| {
+                let band = (height.meters * 1.35).floor().rem_euclid(4.0) as f32;
+                let stone = mix(colors.stone, colors.soil, 0.12 + band * 0.11);
+                let surface = mix(color, stone, height.rock * 0.76);
+                let shade = if height.rock > 0.045 {
+                    let neighbor = Point {
+                        x: point.x - 1.7,
+                        z: point.z + 2.3,
+                    };
+                    let exposed = district.elevation(neighbor, district.map.section(neighbor.x));
+                    ((height.meters - exposed.meters) / 2.86).clamp(-0.85, 0.85) as f32
+                } else {
+                    0.0
+                };
+                let air = if shade >= 0.0 {
+                    light.horizon
+                } else {
+                    light.dusk
+                };
+                let surface = mix(surface, air, shade.abs() * (0.39 - light.night * 0.18));
+                let tree_line = match district.region {
+                    Region::Alpine => 41.0,
+                    Region::Nordlys => 34.0,
+                    _ => f64::INFINITY,
+                };
+                let dusting = ((height.meters - tree_line) / 18.0).clamp(0.0, 1.0) as f32;
+                light.haze(
+                    mix(surface, colors.snow, dusting * (0.42 + band * 0.11)),
+                    haze,
+                )
+            });
+            c.terrain_column(column as i32, row, *end, depth as f32, color);
+            *end = row;
+        }
+        // Resolve thin road and platform markings even with a distant lens.
+        let projected = depth * depth / (view.height.max(3.5) * view.focal);
+        depth += projected.clamp(0.030, depth * 0.065 + 0.15);
+    }
+    // Beyond the sampled terrain, continue the distant bank to the skyline.
+    // Leaving the water backdrop exposed here creates a second, floating lake.
+    for (column, &end) in ceiling.iter().enumerate() {
+        if end > HORIZON && end < HEIGHT {
+            let distant = c.pixels[end as usize * WIDTH as usize + column];
+            let sky = c.pixels[HORIZON as usize * WIDTH as usize + column];
+            for y in HORIZON..end {
+                let fraction = (y - HORIZON) as f32 / (end - HORIZON) as f32;
+                c.dot(column as i32, y, mix(sky, distant, fraction));
+            }
+        }
+    }
+}
+
+pub fn render(
+    c: &mut Canvas,
+    scene: &Scene,
+    view: &View,
+    light: Light,
+) {
+    let colors = GroundColors::new(scene.district.region, light, scene.weather);
+    paint_terrain(c, view, &scene.district, &colors, light);
+
+    let mut objects = Vec::new();
+    for placed in &scene.objects {
+        if let Some((depth, x, y, scale)) = view.project(placed.point, placed.altitude) {
+            objects.push((depth, x, y, scale, placed.object));
+        }
+    }
+    objects.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (depth, x, y, scale, object) in objects {
+        c.sprite_depth(Some(depth as f32));
+        let mut local_light = light;
+        local_light.fog = (light.fog + (depth - view.near) as f32 / 2200.0).min(1.0);
+        match object {
+            Object::BridgePost { next, top } => {
+                let post = local_light.haze(rgb(0x494353), 0.14);
+                let rail = local_light.haze(rgb(0xb49887), 0.22);
+                let head = y - (scale * crate::scene::BRIDGE_RAIL_HEIGHT as f32).round() as i32;
+                c.rect(x, head, (scale * 0.10).ceil() as i32, y - head + 1, post);
+                if let Some((_, nx, ny, _)) = view.project(next, top) {
+                    c.line((x, head), (nx, ny), rail);
+                }
+            }
+            Object::Ferry(direction, key) => {
+                let size = (scale * 0.9).clamp(0.15, 2.5);
+                Sprite::new(x, y, size).ferry(c, direction, local_light, key);
+            }
+            Object::Station(index) => {
+                let name = &scene.stations[index].name;
+                Sprite::new(x, y, (scale * 0.29).clamp(0.10, 1.8)).station_sign(
+                    c,
+                    local_light,
+                    name,
+                );
+            }
+            Object::Shelter(design) => {
+                let size = (scale * 0.25).min(1.8);
+                if size >= 0.13 {
+                    Sprite::new(x, y, size).station_shelter(c, local_light, design);
+                }
+            }
+            Object::Lamp => {
+                let size = (scale * 0.18).min(2.4);
+                if size >= 0.12 {
+                    Sprite::new(x, y, size).streetlamp(c, local_light);
+                }
+            }
+            Object::Verge(key) => {
+                let size = (scale * 0.10).min(2.2);
+                if size >= 0.18 {
+                    Sprite::new(x, y, size).verge(c, local_light, key);
+                }
+            }
+            Object::Buoy(red) => {
+                let size = (scale * 0.18).min(1.5);
+                if size >= 0.11 {
+                    Sprite::new(x, y, size).buoy(c, local_light, red);
+                }
+            }
+            Object::Attachment(attachment) => {
+                let size = (scale * 0.25).min(2.4);
+                if size >= 0.13 {
+                    crate::animation::draw_attachment(c, x, y, size, local_light, attachment);
+                }
+            }
+            Object::Feature(feature, gait) => {
+                draw_feature(c, &feature, x, y, scale, scene.district.region, local_light, gait)
+            }
+        }
+    }
+    c.sprite_depth(None);
+}
+
+fn draw_feature(
+    c: &mut Canvas,
+    feature: &Feature,
+    x: i32,
+    y: i32,
+    scale: f32,
+    region: Region,
+    light: Light,
+    gait: Option<crate::animation::PedestrianPose>,
+) {
+    let variety = 0.78 + unit(feature.key ^ 26) * 0.39;
+    let meters_per_pixel = match feature.kind {
+        FeatureKind::Tree => 0.29,
+        FeatureKind::Tower => 0.49,
+        FeatureKind::House => 0.25,
+        FeatureKind::Silo => 0.32,
+        FeatureKind::Car => 0.16,
+        FeatureKind::Person => 0.14,
+        FeatureKind::Grass => 0.075,
+        FeatureKind::Boat => 0.22,
+    };
+    let size = (scale * meters_per_pixel * variety).min(2.5);
+    if size < 0.11 {
+        return;
+    }
+    let sprite = Sprite::new(x, y, size);
+    match feature.kind {
+        FeatureKind::Tree => sprite.tree(c, region, light, feature.key),
+        FeatureKind::House => sprite.house(c, region, light, feature.key),
+        FeatureKind::Tower => sprite.tower(c, light, feature.key),
+        FeatureKind::Silo => sprite.silo(c, light),
+        FeatureKind::Car => sprite.car(c, light, feature.key),
+        FeatureKind::Person => {
+            if let Some(pose) = gait {
+                sprite.person(c, light, feature.key, pose);
+            }
+        }
+        FeatureKind::Grass => sprite.grass(c, light, feature.key),
+        FeatureKind::Boat => sprite.skiff(c, light, feature.key),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::simulation::Ride;
+    use crate::world::World;
+
+    #[test]
+    fn train_window_points_forward_to_the_right_and_landscape_moves_left() {
+        let mut ride = Ride {
+            elapsed: 250.0,
+            camera: Camera::Window,
+            ..Ride::default()
+        };
+        let mut world = World::new(ride.seed, ride.region);
+        let first = Scene::sample(&mut world, &ride);
+        let view = View::new(first.pose, Mode::Train, Camera::Window, &first.district);
+        let x = first.pose.point.x;
+        let behind = view.project(Point { x: x - 25.0, z: 0.0 }, 0.0).unwrap().1;
+        let ahead = view.project(Point { x: x + 25.0, z: 0.0 }, 0.0).unwrap().1;
+        assert!(ahead > behind, "forward track must lie to the right");
+
+        let landmark = Point { x: x + 45.0, z: 0.0 };
+        let before = view.project(landmark, 0.0).unwrap().1;
+        ride.elapsed += 0.5;
+        let later = Scene::sample(&mut world, &ride);
+        let later_view = View::new(later.pose, Mode::Train, Camera::Window, &later.district);
+        let after = later_view.project(landmark, 0.0).unwrap().1;
+        assert!(after < before, "a fixed landscape point must pass leftward");
+    }
+
+    #[test]
+    fn terrain_rays_and_sprites_agree_on_the_same_screen_column() {
+        let ride = Ride::default();
+        let mut world = World::new(ride.seed, ride.region);
+        let scene = Scene::sample(&mut world, &ride);
+        for (mode, camera) in [
+            (Mode::Train, Camera::Landscape),
+            (Mode::Train, Camera::Exterior),
+            (Mode::Train, Camera::Driver),
+            (Mode::Walk, Camera::Carriage),
+            (Mode::Drive, Camera::Exterior),
+        ] {
+            let view = View::new(scene.pose, mode, camera, &scene.district);
+            for column in [0, 100, 240, 479] {
+                for depth in [view.near + 8.0, 350.0, 900.0] {
+                    let point = view.ray(depth, column);
+                    let ground = scene.district.map.elevation(point);
+                    let (actual, x, y, _) = view.project(point, ground).unwrap();
+                    assert!((actual - depth).abs() < 1e-8);
+                    assert_eq!(x, column);
+                    assert_eq!(y, view.project_height(ground, depth));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn side_and_driver_views_project_the_same_station_sign() {
+        let mut ride = Ride::default();
+        ride.elapsed = ride.train().next.arrival;
+        let mut world = World::new(ride.seed, ride.region);
+        let scene = Scene::sample(&mut world, &ride);
+        let sign = scene.objects.iter().find(|placed| {
+            matches!(placed.object, Object::Station(i) if scene.stations[i].x == scene.pose.point.x)
+        }).unwrap();
+        let section = scene.district.map.section(sign.point.x);
+        let ground = section.elevation(scene.district.map, sign.point);
+        assert!((sign.altitude - ground.meters - 0.47).abs() < 1e-8);
+        for camera in [Camera::Window, Camera::Driver] {
+            let view = View::new(scene.pose, Mode::Train, camera, &scene.district);
+            let (depth, x, y, scale) = view.project(sign.point, sign.altitude).unwrap();
+            assert!((0..WIDTH).contains(&x) && (0..HEIGHT).contains(&y));
+            let hit = view.ray(depth, x);
+            let distance = (hit.x - sign.point.x).hypot(hit.z - sign.point.z);
+            assert!(distance * f64::from(scale) <= 0.501);
+        }
+    }
+
+    #[test]
+    fn channel_and_docks_use_the_same_banks_in_every_world() {
+        for region in crate::checks::REGIONS {
+            let ride = Ride { region, ..Ride::default() };
+            let mut world = World::new(ride.seed, region);
+            let scene = Scene::sample(&mut world, &ride);
+            let district = &scene.district;
+            let colors = GroundColors::new(region, scene.light, scene.weather);
+            let x = district.map.nearby_junction(scene.pose.point.x);
+            for offset in [0.0, 12.0] {
+                let x = x + offset;
+                let section = district.map.section(x);
+                let deck = Point { x, z: section.shore + 5.0 };
+                assert_eq!(colors.at(deck, section, district).is_some(), offset == 0.0);
+                assert_eq!(district.elevation(deck, section).meters > 0.0, offset == 0.0);
+                let channel = Point { x, z: (section.shore + section.opposite) * 0.5 };
+                assert_eq!(colors.at(channel, section, district), None);
+                assert_eq!(district.elevation(channel, section).meters, 0.0);
+            }
+        }
+    }
+}

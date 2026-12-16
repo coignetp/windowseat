@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Export fixed Windowseat sequences and report abrupt local image changes."""
+
+import argparse
+import json
+from pathlib import Path
+import shlex
+import struct
+import subprocess
+import zlib
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SEED = 1984
+WORLD = "komorebi"
+WIDTH, HEIGHT = 320, 180
+TILE_WIDTH, TILE_HEIGHT = 16, 15
+COLUMNS, FRAMES, GAP = 4, 12, 4
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+DAYLIGHT = ("--time", "09:00", "--weather", "clear")
+
+# These times bracket the seed 1984 train timeline events. Use a fixed
+# camera at each portal so an intentional dissolve cannot mask a jump.
+SEQUENCES = (
+    ("director-dissolve", "train", "director", 196, 0.25, ()),
+    ("tunnel-entrance", "train", "driver", 231.5, 0.25, DAYLIGHT),
+    ("tunnel-exit", "train", "driver", 246.5, 0.25, DAYLIGHT),
+    ("viaduct-entrance", "train", "exterior", 400.5, 0.25, DAYLIGHT),
+    ("dusk-weather", "train", "landscape", 96, 0.75, ()),
+    ("station-approach", "train", "driver", 539.5, 0.25, ()),
+    ("shoreline", "sail", "landscape", 14, 0.25, DAYLIGHT),
+)
+
+
+def read_frame(path):
+    """Decode 8-bit RGB rows written by Windowseat's PNG exporter."""
+    png = path.read_bytes()
+    if not png.startswith(PNG_SIGNATURE):
+        raise ValueError(f"{path}: expected a PNG")
+
+    compressed = bytearray()
+    position = len(PNG_SIGNATURE)
+    while position < len(png):
+        size, kind = struct.unpack_from(">I4s", png, position)
+        payload = png[position + 8 : position + 8 + size]
+        if kind == b"IHDR":
+            if struct.unpack(">IIBBBBB", payload) != (WIDTH, HEIGHT, 8, 2, 0, 0, 0):
+                raise ValueError(f"{path}: unexpected PNG dimensions or format")
+        elif kind == b"IDAT":
+            compressed.extend(payload)
+        elif kind == b"IEND":
+            break
+        position += size + 12
+
+    row_bytes = WIDTH * 3
+    rows = zlib.decompress(compressed)
+    if len(rows) != HEIGHT * (row_bytes + 1):
+        raise ValueError(f"{path}: unexpected PNG scanline data")
+    pixels = bytearray()
+    for offset in range(0, len(rows), row_bytes + 1):
+        row = bytearray(rows[offset + 1 : offset + row_bytes + 1])
+        if rows[offset] == 1:  # PNG Sub filter used by Windowseat
+            for index in range(3, row_bytes):
+                row[index] = (row[index] + row[index - 3]) & 255
+        elif rows[offset] != 0:
+            raise ValueError(f"{path}: unsupported PNG row filter {rows[offset]}")
+        pixels.extend(row)
+    return pixels
+
+
+def png_chunk(kind, payload):
+    return (
+        struct.pack(">I", len(payload))
+        + kind
+        + payload
+        + struct.pack(">I", zlib.crc32(kind + payload))
+    )
+
+
+def write_sheet(path, frames):
+    rows = (len(frames) + COLUMNS - 1) // COLUMNS
+    width = COLUMNS * WIDTH + (COLUMNS + 1) * GAP
+    height = rows * HEIGHT + (rows + 1) * GAP
+    stride = width * 3 + 1
+    scanlines = bytearray(stride * height)
+    for index, frame in enumerate(frames):
+        column = GAP + (index % COLUMNS) * (WIDTH + GAP)
+        row = GAP + (index // COLUMNS) * (HEIGHT + GAP)
+        for y in range(HEIGHT):
+            offset = (row + y) * stride + 1 + column * 3
+            scanlines[offset : offset + WIDTH * 3] = frame[y * WIDTH * 3 : (y + 1) * WIDTH * 3]
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    path.write_bytes(
+        PNG_SIGNATURE
+        + png_chunk(b"IHDR", header)
+        + png_chunk(b"IDAT", zlib.compress(scanlines))
+        + png_chunk(b"IEND", b"")
+    )
+
+
+def compare(before, after, limit):
+    difference = bytes(abs(a - b) for a, b in zip(before, after))
+    stride = WIDTH * 3
+    tiles = []
+    for y in range(0, HEIGHT, TILE_HEIGHT):
+        for x in range(0, WIDTH, TILE_WIDTH):
+            first = y * stride + x * 3
+            total = sum(
+                sum(difference[offset : offset + TILE_WIDTH * 3])
+                for offset in range(first, first + TILE_HEIGHT * stride, stride)
+            )
+            tiles.append({
+                "x": x,
+                "y": y,
+                "mean_rgb_delta": round(total / (TILE_WIDTH * TILE_HEIGHT * 3), 3),
+            })
+    tiles.sort(key=lambda tile: tile["mean_rgb_delta"], reverse=True)
+    return {
+        "frame_mean_rgb_delta": round(sum(difference) / len(difference), 3),
+        "peak_tile": tiles[0],
+        "flagged_tiles": [tile for tile in tiles if tile["mean_rgb_delta"] > limit],
+    }
+
+
+def review_sequence(binary, output, generation, limit, sequence):
+    name, mode, camera, start, step, options = sequence
+    directory = output / name
+    directory.mkdir(parents=True, exist_ok=True)
+    pixels, frames, comparisons = [], [], []
+    for index in range(FRAMES):
+        seconds = start + step * index
+        path = directory / f"{index:02d}.png"
+        command = [
+            str(binary), mode, "--no-save", "--generation", generation,
+            "--seed", str(SEED), "--world", WORLD, "--camera", camera,
+            "--resolution", f"{WIDTH}x{HEIGHT}", *options,
+            "--at", str(seconds), "--export", str(path),
+        ]
+        subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
+        pixels.append(read_frame(path))
+        frames.append({
+            "seconds": seconds,
+            "path": str(path.relative_to(output)),
+            "replay": shlex.join(command),
+        })
+        if index:
+            comparisons.append({
+                "from_frame": index - 1, "to_frame": index,
+                **compare(pixels[-2], pixels[-1], limit),
+            })
+
+    sheet = directory / "contact.png"
+    write_sheet(sheet, pixels)
+    flagged = sum(bool(pair["flagged_tiles"]) for pair in comparisons)
+    peak = max(comparisons, key=lambda pair: pair["peak_tile"]["mean_rgb_delta"])
+    first, last = (frames[peak[key]]["seconds"] for key in ("from_frame", "to_frame"))
+    tile = peak["peak_tile"]
+    print(
+        f"{name}: {flagged}/{len(comparisons)} pairs flagged, "
+        f"peak {tile['mean_rgb_delta']:.2f} at ({tile['x']}, {tile['y']}), "
+        f"{first:g}s to {last:g}s"
+    )
+    return {
+        "name": name,
+        "sheet": str(sheet.relative_to(output)),
+        "frames": frames,
+        "comparisons": comparisons,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Export seed 1984 sequences for visual continuity review.",
+        epilog="Flags are review cues. Camera motion, scenery and weather can all change pixels.",
+    )
+    parser.add_argument("--binary", type=Path, default=ROOT / "target/release/windowseat",
+                        help="Windowseat executable (default: target/release/windowseat)")
+    parser.add_argument("--output", type=Path, default=ROOT / "target/review-sequences",
+                        help="artifact directory (default: target/review-sequences)")
+    parser.add_argument("--limit", type=float, default=24,
+                        help="flag tiles above this mean absolute RGB delta (default: 24 of 255)")
+    args = parser.parse_args()
+    if not 0 <= args.limit <= 255:
+        parser.error("--limit must be between 0 and 255")
+    binary = args.binary.resolve()
+    output = args.output.resolve()
+    try:
+        # Use the binary's generation so the suite can review future builds too.
+        share = subprocess.check_output(
+            [str(binary), "--no-save", "--seed", str(SEED), "--world", WORLD, "--share"],
+            text=True,
+        )
+        tokens = shlex.split(share)
+        generation = tokens[tokens.index("--generation") + 1]
+        print(f"{WORLD}, seed {SEED}, generation {generation}, tile limit {args.limit:g}/255")
+        report = {
+            "world": WORLD,
+            "seed": SEED,
+            "generation": int(generation),
+            "resolution": [WIDTH, HEIGHT],
+            "tile_size": [TILE_WIDTH, TILE_HEIGHT],
+            "tile_mean_rgb_delta_limit": args.limit,
+            "contact_sheet_columns": COLUMNS,
+            "sequences": [
+                review_sequence(binary, output, generation, args.limit, sequence)
+                for sequence in SEQUENCES
+            ],
+        }
+        report_path = output / "metrics.json"
+        report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    except (OSError, ValueError, IndexError, struct.error, subprocess.CalledProcessError, zlib.error) as error:
+        parser.exit(1, f"Sequence review failed: {error}\n")
+    print(f"Review artifacts and replay commands: {report_path}")
+
+
+if __name__ == "__main__":
+    main()

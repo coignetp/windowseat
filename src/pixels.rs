@@ -1,0 +1,241 @@
+pub const WIDTH: i32 = 480;
+pub const HEIGHT: i32 = 270;
+
+pub type Color = [u8; 3];
+
+pub fn rgb(hex: u32) -> Color {
+    [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8]
+}
+
+pub fn mix(a: Color, b: Color, amount: f32) -> Color {
+    let t = amount.clamp(0.0, 1.0);
+    std::array::from_fn(|i| {
+        (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8
+    })
+}
+
+pub struct Canvas {
+    pub pixels: Vec<Color>,
+    layer_buffer: Vec<Color>,
+    terrain_depth: Vec<f32>,
+    sprite_depth: Option<f32>,
+}
+
+impl Canvas {
+    pub fn new() -> Self {
+        Self {
+            pixels: vec![[0; 3]; (WIDTH * HEIGHT) as usize],
+            layer_buffer: Vec::new(),
+            terrain_depth: Vec::new(),
+            sprite_depth: None,
+        }
+    }
+
+    pub fn dissolve_from(&mut self, source: &[Color], progress: f32) {
+        debug_assert_eq!(source.len(), self.pixels.len());
+        for (pixel, &old) in self.pixels.iter_mut().zip(source) {
+            *pixel = mix(old, *pixel, progress);
+        }
+    }
+
+    /// Composite a small animated layer without allocating a full second frame.
+    pub fn layer(
+        &mut self,
+        bounds: (i32, i32, i32, i32),
+        opacity: f32,
+        paint: impl FnOnce(&mut Self),
+    ) {
+        if opacity <= 0.0 {
+            return;
+        }
+        if opacity >= 1.0 {
+            paint(self);
+            return;
+        }
+        let (x, y, w, h) = bounds;
+        let left = x.clamp(0, WIDTH);
+        let right = (x + w).clamp(0, WIDTH);
+        let rows = y.clamp(0, HEIGHT)..(y + h).clamp(0, HEIGHT);
+        if left >= right || rows.is_empty() {
+            return;
+        }
+        let range = |row| (row * WIDTH + left) as usize..(row * WIDTH + right) as usize;
+        let mut saved = std::mem::take(&mut self.layer_buffer);
+        saved.clear();
+        saved.reserve(rows.len() * (right - left) as usize);
+        for row in rows.clone() {
+            saved.extend_from_slice(&self.pixels[range(row)]);
+        }
+        paint(self);
+        for (row, old) in rows.zip(saved.chunks_exact((right - left) as usize)) {
+            for (pixel, &before) in self.pixels[range(row)].iter_mut().zip(old) {
+                if *pixel != before {
+                    *pixel = mix(before, *pixel, opacity);
+                }
+            }
+        }
+        self.layer_buffer = saved;
+    }
+
+    pub fn begin_terrain(&mut self) {
+        self.sprite_depth = None;
+        self.terrain_depth.resize(self.pixels.len(), f32::INFINITY);
+        self.terrain_depth.fill(f32::INFINITY);
+    }
+
+    pub fn terrain_column(
+        &mut self,
+        x: i32,
+        top: i32,
+        bottom: i32,
+        distance: f32,
+        color: Option<Color>,
+    ) {
+        for y in top.max(0)..bottom.min(HEIGHT) {
+            let i = (y * WIDTH + x) as usize;
+            self.terrain_depth[i] = distance;
+            if let Some(color) = color {
+                self.pixels[i] = color;
+            }
+        }
+    }
+
+    pub fn sprite_depth(&mut self, depth: Option<f32>) {
+        self.sprite_depth = depth.map(|d| d - (d * 0.009).max(0.28));
+    }
+
+    fn visible(&self, index: usize) -> bool {
+        self.sprite_depth
+            .is_none_or(|depth| depth <= self.terrain_depth[index])
+    }
+
+    pub fn dot(&mut self, x: i32, y: i32, color: Color) {
+        if (0..WIDTH).contains(&x) && (0..HEIGHT).contains(&y) {
+            let i = (y * WIDTH + x) as usize;
+            if self.visible(i) {
+                self.pixels[i] = color;
+            }
+        }
+    }
+
+    pub fn blend(&mut self, x: i32, y: i32, color: Color, amount: f32) {
+        if (0..WIDTH).contains(&x) && (0..HEIGHT).contains(&y) {
+            let i = (y * WIDTH + x) as usize;
+            if self.visible(i) {
+                let pixel = &mut self.pixels[i];
+                *pixel = mix(*pixel, color, amount);
+            }
+        }
+    }
+
+    pub fn span(&mut self, x0: i32, x1: i32, y: i32, color: Color) {
+        let start = x0.clamp(0, WIDTH);
+        let end = x1.clamp(0, WIDTH);
+        if (0..HEIGHT).contains(&y) && start < end {
+            let start = (y * WIDTH + start) as usize;
+            let end = (y * WIDTH + end) as usize;
+            if self.sprite_depth.is_none() {
+                self.pixels[start..end].fill(color);
+            } else {
+                for i in start..end {
+                    if self.visible(i) {
+                        self.pixels[i] = color;
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: Color) {
+        for row in y.max(0)..(y + h).min(HEIGHT) {
+            self.span(x, x + w, row, color);
+        }
+    }
+
+    pub fn line(&mut self, a: (i32, i32), b: (i32, i32), color: Color) {
+        let (mut x, mut y) = a;
+        let dx = (b.0 - x).abs();
+        let dy = -(b.1 - y).abs();
+        let sx = if x < b.0 { 1 } else { -1 };
+        let sy = if y < b.1 { 1 } else { -1 };
+        let mut error = dx + dy;
+        loop {
+            self.dot(x, y, color);
+            if (x, y) == b {
+                break;
+            }
+            let twice = 2 * error;
+            if twice >= dy {
+                error += dy;
+                x += sx;
+            }
+            if twice <= dx {
+                error += dx;
+                y += sy;
+            }
+        }
+    }
+
+    pub fn polygon(&mut self, points: &[(i32, i32)], color: Color) {
+        let first = points.iter().map(|p| p.1).min().unwrap_or(0).max(0);
+        let last = points.iter().map(|p| p.1).max().unwrap_or(0).min(HEIGHT);
+        let mut cuts = Vec::with_capacity(points.len());
+        for y in first..last {
+            cuts.clear();
+            for i in 0..points.len() {
+                let (x0, y0) = points[i];
+                let (x1, y1) = points[(i + 1) % points.len()];
+                if (y0.min(y1)..y0.max(y1)).contains(&y) {
+                    cuts.push(
+                        x0 as f32
+                            + (y as f32 + 0.5 - y0 as f32) * (x1 - x0) as f32 / (y1 - y0) as f32,
+                    );
+                }
+            }
+            cuts.sort_unstable_by(f32::total_cmp);
+            for pair in cuts.chunks_exact(2) {
+                self.span(pair[0].ceil() as i32, pair[1].ceil() as i32, y, color);
+            }
+        }
+    }
+
+    pub fn ellipse(&mut self, x: i32, y: i32, rx: i32, ry: i32, color: Color) {
+        for dy in -ry..=ry {
+            let width = ((1.0 - (dy as f32 / ry.max(1) as f32).powi(2)).sqrt() * rx as f32) as i32;
+            self.span(x - width, x + width + 1, y + dy, color);
+        }
+    }
+
+    pub fn scale_into(&self, width: u32, height: u32, target: &mut Vec<u8>) {
+        let stride = width as usize * 3;
+        let (w, h) = if u64::from(width) * HEIGHT as u64 > u64::from(height) * WIDTH as u64 {
+            ((height * WIDTH as u32 / HEIGHT as u32).max(1), height)
+        } else {
+            (width, (width * HEIGHT as u32 / WIDTH as u32).max(1))
+        };
+        target.resize(stride * height as usize, 0);
+        let x0 = ((width - w) / 2) as usize * 3;
+        let y0 = ((height - h) / 2) as usize;
+        if (w, h) != (width, height) {
+            target.fill(18);
+        }
+        let mut prev = usize::MAX;
+        for dy in 0..h as usize {
+            let y = y0 + dy;
+            let start = y * stride + x0;
+            let source = dy * HEIGHT as usize / h as usize;
+            if source == prev {
+                target.copy_within(start - stride..start - stride + w as usize * 3, start);
+                continue;
+            }
+            prev = source;
+            let row = &self.pixels[source * WIDTH as usize..(source + 1) * WIDTH as usize];
+            for (dx, pixel) in target[start..start + w as usize * 3]
+                .chunks_exact_mut(3)
+                .enumerate()
+            {
+                pixel.copy_from_slice(&row[dx * WIDTH as usize / w as usize]);
+            }
+        }
+    }
+}

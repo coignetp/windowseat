@@ -1,0 +1,188 @@
+use crate::random::{hash, unit};
+use crate::presets::{Mode, Region};
+use crate::world::{noise, smooth, Feature, FeatureKind};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Point {
+    pub x: f64,
+    pub z: f64,
+}
+
+#[derive(Clone, Copy)]
+pub struct Geography {
+    pub key: u64,
+    region: Region,
+}
+
+#[derive(Clone, Copy)]
+pub struct Section {
+    pub shore: f64,
+    pub opposite: f64,
+    pub road: f64,
+    pub path: f64,
+    pub inland: f64,
+    pub grade: f64,
+    relief: f64,
+    bank_run: f64,
+    uplift: f64,
+}
+
+#[derive(Clone, Copy)]
+pub struct Elevation {
+    pub meters: f64,
+    pub rock: f32,
+}
+
+impl Geography {
+    pub fn new(seed: u64, region: Region) -> Self {
+        let key = hash(seed ^ (region as u64 + 1).wrapping_mul(0x9e3779b97f4a7c15));
+        Self { key, region }
+    }
+
+    pub fn section(self, x: f64) -> Section {
+        let bend = noise(self.key ^ 0x71b9, x / 780.0);
+        let bay = noise(self.key ^ 0x8721, x / 1850.0);
+        let inlet = noise(self.key ^ 0x2698, x / 260.0);
+        let shore = 104.0 + bend * 56.0 + bay * 28.0 + inlet * 12.0;
+        let width = match self.region {
+            Region::Komorebi | Region::Riviera | Region::Nordlys => 470.0 + bay * 340.0,
+            Region::Alpine => 190.0 + bay * 250.0,
+            Region::Moorland => 78.0 + bay * 145.0,
+            Region::Heartland => 42.0 + bay * 51.0,
+            Region::Afterglow => 35.0 + bay * 27.0,
+        };
+        let (base, grade_span, relief, bank_run) = match self.region {
+            Region::Komorebi => (2.8, 2.6, 14.0, 27.0),
+            Region::Alpine => (7.5, 6.0, 75.0, 40.0),
+            Region::Nordlys => (4.8, 4.0, 54.0, 22.0),
+            Region::Riviera => (5.0, 4.5, 42.0, 20.0),
+            Region::Afterglow => (1.3, 0.7, 2.0, 10.0),
+            Region::Heartland => (2.0, 2.1, 21.0, 25.0),
+            Region::Moorland => (3.4, 3.8, 27.0, 35.0),
+        };
+        Section {
+            shore,
+            opposite: shore + width,
+            road: 49.0 + bend * 20.0 + inlet * 8.0,
+            path: shore - 8.0,
+            inland: -57.0 - bend * 19.0,
+            grade: base + grade_span * (0.67 * bend + 0.33 * bay),
+            relief,
+            bank_run,
+            uplift: 0.24 + 0.46 * bay + 0.30 * inlet,
+        }
+    }
+
+    pub fn elevation(self, point: Point) -> f64 {
+        self.section(point.x).elevation(self, point).meters
+    }
+
+    pub fn junction(self, index: i64) -> f64 {
+        index as f64 * 438.0 + (f64::from(unit(self.key ^ index as u64 ^ 0x3692)) - 0.5) * 112.0
+    }
+
+    pub fn nearby_junction(self, x: f64) -> f64 {
+        self.junction((x / 438.0).round() as i64)
+    }
+
+    pub fn feature(self, feature: &Feature, seconds: f64) -> Point {
+        let amplitude = match feature.kind {
+            FeatureKind::Person => 12.0,
+            FeatureKind::Car => 75.0,
+            FeatureKind::Boat => 9.0,
+            _ => 0.0,
+        };
+        let movement = if amplitude == 0.0 {
+            0.0
+        } else {
+            (seconds * (0.20 + f64::from(unit(feature.key)) * 0.28)).sin() * amplitude
+        };
+        let x = feature.x + movement;
+        let section = self.section(x);
+        let z = match feature.kind {
+            FeatureKind::Boat => {
+                let fraction = ((feature.z - 220.0) / 950.0).clamp(0.0, 1.0);
+                section.shore + (section.opposite - section.shore) * (0.07 + fraction * 0.86)
+            }
+            FeatureKind::Car => section.road + if feature.key & 1 == 0 { -2.0 } else { 2.0 },
+            FeatureKind::Person => section.road + if feature.key & 1 == 0 { -7.0 } else { 7.0 },
+            FeatureKind::Tower => {
+                if feature.key & 1 == 0 {
+                    -feature.z * 0.85
+                } else {
+                    82.0 + feature.z * 0.05
+                }
+            }
+            FeatureKind::Tree if feature.z > section.opposite => feature.z,
+            _ => {
+                let mut z = feature.z.min(section.shore - 16.0);
+                if (z - section.road).abs() < 9.0 {
+                    z = section.road + if z < section.road { -9.0 } else { 9.0 };
+                }
+                z
+            }
+        };
+        Point { x, z }
+    }
+}
+
+impl Section {
+    pub fn elevation(self, map: Geography, point: Point) -> Elevation {
+        let near = self.shore - point.z;
+        let far = point.z - self.opposite;
+        let bank = near.max(far);
+        if bank <= 0.0 {
+            return Elevation {
+                meters: 0.0,
+                rock: 0.0,
+            };
+        }
+
+        let across = if far > 0.0 {
+            far
+        } else {
+            (self.inland - 8.0 - point.z).max(0.0)
+        };
+        let ramp = (bank / self.bank_run).clamp(0.0, 1.0);
+        let rise = smooth(across / if far > 0.0 { 180.0 } else { 124.0 });
+        let (hill, fold) = if rise > 0.0 && self.relief > 3.0 {
+            let backbone = noise(map.key ^ 0x8de9, point.x / 266.0 + point.z / 156.0);
+            let folds = noise(map.key ^ 0xd7e2, point.x / 154.0 - point.z / 63.0);
+            ((0.32 + 0.68 * backbone) * self.uplift, folds)
+        } else {
+            (0.0, 0.0)
+        };
+        let ground = self.grade * smooth(ramp);
+        let rough = if far > 0.0 { 0.76 } else { 1.0 };
+        let hills = self.relief * rise * (hill + fold * 0.27) * rough;
+        let cliff = 4.0 * ramp * (1.0 - ramp) * (self.grade / self.bank_run * 2.35).min(1.0);
+        let stone = (hills / 46.0).clamp(0.0, 1.0) * (0.25 + fold * 0.62);
+        Elevation {
+            meters: ground + hills,
+            rock: (cliff + stone).clamp(0.0, 1.0) as f32,
+        }
+    }
+
+    pub fn follow(self, mode: Mode) -> f64 {
+        match mode {
+            Mode::Train => 0.0,
+            Mode::Walk => self.path,
+            Mode::Drive => self.road + 1.6,
+            Mode::Sail => self.shore + ((self.opposite - self.shore) * 0.092).clamp(10.0, 41.0),
+        }
+    }
+
+    pub fn banks(self, mode: Mode) -> (f64, f64) {
+        match mode {
+            Mode::Train => (0.0, 0.0),
+            Mode::Walk | Mode::Drive => (f64::NEG_INFINITY, self.shore - 0.8),
+            Mode::Sail => (self.shore + 1.2, self.opposite - 1.2),
+        }
+    }
+
+    pub fn accessible(self, mode: Mode, z: f64) -> f64 {
+        let (low, high) = self.banks(mode);
+        z.clamp(low, high)
+    }
+}
