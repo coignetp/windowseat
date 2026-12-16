@@ -588,7 +588,7 @@ pub fn render(
                 );
             }
             Object::Shelter(design) => {
-                let size = (scale * 0.25).min(1.8);
+                let size = (scale * 0.25 * [1.0, 1.14, 0.88][design]).min(1.8);
                 if size >= 0.13 {
                     Sprite::new(x, y, size).station_shelter(
                         c,
@@ -596,6 +596,18 @@ pub fn render(
                         scene.district.region,
                         design,
                     );
+                }
+            }
+            Object::Planter(key) => {
+                let size = (scale * 0.38).min(1.8);
+                if size >= 0.20 {
+                    Sprite::new(x, y, size).station_planter(c, local_light, key);
+                }
+            }
+            Object::BicycleRack(key) => {
+                let size = (scale * 0.42).min(1.8);
+                if size >= 0.18 {
+                    Sprite::new(x, y, size).station_bicycle_rack(c, local_light, key);
                 }
             }
             Object::Lamp => {
@@ -789,6 +801,53 @@ mod tests {
             let distance = (hit.x - sign.point.x).hypot(hit.z - sign.point.z);
             assert!(distance * f64::from(scale) <= 0.501);
         }
+    }
+
+    #[test]
+    fn night_paving_is_warm_under_lamps_and_stays_dark_between_them() {
+        let ride = Ride {
+            elapsed: 560.0,
+            weather: crate::presets::Weather::Drizzle,
+            ..Ride::default()
+        };
+        let mut world = World::new(ride.seed, ride.region);
+        let scene = Scene::sample(&mut world, &ride);
+        let station = scene
+            .stations
+            .iter()
+            .find(|station| station.name == "Hinode Harbor")
+            .unwrap();
+        let mut light = Light::sunset();
+        light.night = 1.0;
+        let colors = GroundColors::new(
+            scene.district.region,
+            light,
+            crate::weather::conditions(&ride),
+        );
+        let sample = |x| {
+            colors
+                .at(
+                    Point { x, z: 11.2 },
+                    scene.district.map.section(x),
+                    &scene.district,
+                )
+                .unwrap()
+        };
+        let lamp = station.x - 33.0 + 1.2;
+        let between = station.x + 5.5 + 0.4;
+        let brightness = |color: Color| color.into_iter().map(u16::from).sum::<u16>();
+        assert!(scene.district.lamp_pool(Point { x: lamp, z: 11.2 }) > 0.99);
+        assert_eq!(scene.district.lamp_pool(Point { x: between, z: 11.2 }), 0.0);
+        assert!(brightness(sample(lamp)) > brightness(sample(between)) + 25);
+
+        let shelter = scene
+            .district
+            .shelters
+            .iter()
+            .find(|shelter| (shelter.x - station.x).abs() < 30.0)
+            .unwrap();
+        assert!(scene.district.sheltered(*shelter));
+        assert!(!scene.district.sheltered(Point { x: lamp, z: 11.2 }));
     }
 
     #[test]

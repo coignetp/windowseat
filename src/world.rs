@@ -112,6 +112,8 @@ pub struct Scenery {
 pub enum SceneryKind {
     Station(i64),
     Shelter(usize),
+    Planter(u64),
+    BicycleRack(u64),
     Lamp,
     Verge(u64),
     Buoy(bool),
@@ -294,6 +296,29 @@ impl World {
                 },
                 kind: SceneryKind::Shelter(design),
             });
+            if self.region == Region::Komorebi {
+                let id = hash(map.key ^ station.number as u64 ^ 0x7d91);
+                let detail = match design {
+                    1 => Some((
+                        Point {
+                            x: station.x + 12.0,
+                            z: 10.1,
+                        },
+                        SceneryKind::Planter(id),
+                    )),
+                    2 => Some((
+                        Point {
+                            x: station.x + 56.0,
+                            z: 10.1,
+                        },
+                        SceneryKind::BicycleRack(id),
+                    )),
+                    _ => None,
+                };
+                if let Some((point, kind)) = detail {
+                    objects.push(Scenery { point, kind });
+                }
+            }
             for x in [station.x - 33.0, station.x + 44.0] {
                 objects.push(Scenery {
                     point: Point { x, z: 11.2 },

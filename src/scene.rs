@@ -157,6 +157,8 @@ pub enum Object {
     Attachment(animation::Attachment),
     Station(usize),
     Shelter(usize),
+    Planter(u64),
+    BicycleRack(u64),
     Lamp,
     Verge(u64),
     Buoy(bool),
@@ -321,6 +323,20 @@ impl Scene {
                         Object::Station(index)
                     }),
                 SceneryKind::Shelter(design) => Some(Object::Shelter(design)),
+                SceneryKind::Planter(id) => (district.station_distance(scenery.point.x) < 68.0
+                    && scenery.point.z > 5.0
+                    && district.junction_distance(
+                        scenery.point.x,
+                        district.station_distance(scenery.point.x),
+                    ) > 5.0)
+                    .then_some(Object::Planter(id)),
+                SceneryKind::BicycleRack(id) => (district.station_distance(scenery.point.x) < 68.0
+                    && scenery.point.z > 5.0
+                    && district.junction_distance(
+                        scenery.point.x,
+                        district.station_distance(scenery.point.x),
+                    ) > 5.0)
+                    .then_some(Object::BicycleRack(id)),
                 SceneryKind::Lamp => Some(Object::Lamp),
                 SceneryKind::Verge(id) => {
                     (district.verge_site(scenery.point)
@@ -384,13 +400,19 @@ impl Scene {
         let candidates: Vec<_> = objects
             .iter()
             .filter_map(|placed| match placed.object {
-                Object::Verge(id) => Some(PlacementCandidate {
-                    id,
-                    point: placed.point,
-                    group: PlacementGroup::Verge,
-                    clearance: 3.6,
-                    priority: 0,
-                }),
+                Object::Verge(id) | Object::Planter(id) | Object::BicycleRack(id) => {
+                    Some(PlacementCandidate {
+                        id,
+                        point: placed.point,
+                        group: PlacementGroup::Verge,
+                        clearance: if matches!(placed.object, Object::Verge(_)) {
+                            3.6
+                        } else {
+                            6.0
+                        },
+                        priority: 0,
+                    })
+                }
                 _ => None,
             })
             .collect();
@@ -398,7 +420,9 @@ impl Scene {
             .into_iter()
             .collect();
         objects.retain(|placed| match placed.object {
-            Object::Verge(id) => accepted.contains(&(PlacementGroup::Verge, id)),
+            Object::Verge(id) | Object::Planter(id) | Object::BicycleRack(id) => {
+                accepted.contains(&(PlacementGroup::Verge, id))
+            }
             _ => true,
         });
         Self {
@@ -575,8 +599,12 @@ mod tests {
     #[test]
     fn spacing_resolution_keeps_required_station_objects_at_their_anchors() {
         let mut world = World::new(1984, Region::Komorebi);
-        let ride = Ride::default();
+        let ride = Ride {
+            elapsed: 560.0,
+            ..Ride::default()
+        };
         let scene = Scene::sample(&mut world, &ride);
+        let mut designs = std::collections::BTreeSet::new();
         for (index, station) in scene.stations.iter().enumerate() {
             let sign = scene
                 .objects
@@ -586,6 +614,7 @@ mod tests {
             assert!((sign.point.x - (station.x + 48.0)).abs() < 1e-8);
 
             let design = station.number.rem_euclid(3) as usize;
+            designs.insert(design);
             let shelter = scene
                 .objects
                 .iter()
@@ -596,6 +625,25 @@ mod tests {
                 .expect("every station keeps its shelter");
             assert!((shelter.point.x - (station.x + [17.0, 21.0, 19.0][design])).abs() < 1e-8);
         }
+        assert_eq!(designs, [0, 1, 2].into_iter().collect());
+        let hinode = scene
+            .stations
+            .iter()
+            .find(|station| station.name == "Hinode Harbor")
+            .unwrap();
+        let kogane = scene
+            .stations
+            .iter()
+            .find(|station| station.name == "Kogane Harbor")
+            .unwrap();
+        assert!(scene.objects.iter().any(|placed| {
+            matches!(placed.object, Object::Planter(_))
+                && (placed.point.x - (hinode.x + 12.0)).abs() < 1e-8
+        }));
+        assert!(scene.objects.iter().any(|placed| {
+            matches!(placed.object, Object::BicycleRack(_))
+                && (placed.point.x - (kogane.x + 56.0)).abs() < 1e-8
+        }));
     }
 
     #[test]

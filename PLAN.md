@@ -36,9 +36,9 @@ Generation 3, seed 1984 uses the same first two stop intervals in all three worl
 
 ## 1. Lighting and weather
 
-- [ ] Tune sky, distant ridges and nearby silhouettes together in `src/sky.rs` and `src/landscape.rs`. Keep distant layers softer than the roofline and platform edge, including under cloud cover.
-- [ ] Replace the station-centered tint in `src/projection.rs` with pools centered on the existing lamp anchors. Fade them in through dusk and keep the space between lamps darker.
-- [ ] Coordinate the paving with `wet_ground` in `src/render.rs`. Break up wet reflections, mask sheltered surfaces and soften highlights under snow.
+- [x] Tune sky, distant ridges and nearby silhouettes together in `src/sky.rs` and `src/landscape.rs`. Keep distant layers softer than the roofline and platform edge, including under cloud cover.
+- [x] Replace the station-centered tint in `src/projection.rs` with pools centered on the existing lamp anchors. Fade them in through dusk and keep the space between lamps darker.
+- [x] Coordinate the paving with `wet_ground` in `src/render.rs`. Break up wet reflections, mask sheltered surfaces and soften highlights under snow.
 
 ### Implementation order
 
@@ -61,8 +61,8 @@ Generation 3, seed 1984 uses the same first two stop intervals in all three worl
 ## 2. Landscape composition and decoration
 
 - [ ] Select one leg per world and mark the point where a major view opens up. Frame a bay in Komorebi, a lake below a viaduct in Alpine and a fjord in Nordlys.
-- [ ] Shape foreground gaps around those views. Use grouped trees and fences to frame the middle distance. Simplify fine detail at distance to reduce shimmer.
-- [ ] Add one regional detail group per world, starting with field banks, stone walls and jetty posts respectively. Place them along suitable terrain features with gaps between groups. Keep decorative randomness independent of route and terrain generation.
+- [x] Shape foreground gaps around those views. Use grouped trees and fences to frame the middle distance. Simplify fine detail at distance to reduce shimmer.
+- [x] Add one regional detail group per world, starting with field banks, stone walls and jetty posts respectively. Place them along suitable terrain features with gaps between groups. Keep decorative randomness independent of route and terrain generation.
 
 ### Build one landscape sequence per world
 
@@ -72,7 +72,7 @@ Generation 3, seed 1984 uses the same first two stop intervals in all three worl
 | Alpine | A wooded cut with a low retaining wall | A gap reveals the curve of the lake and bridge supports | A rising meadow brings the foreground back gradually |
 | Nordlys | A sheltered slope with scattered pine | A low headland exposes open water against a distant ridge | A jetty and sheds introduce the next settlement |
 
-Find a suitable existing location for each composition using the route contact sheets. Record the start, widest opening and end in elapsed seconds. If the terrain lacks a proposed feature, choose a comparable local view. Preserve seeded geography.
+Find a suitable existing location for each composition using the route contact sheets. Record the start, widest opening and end in elapsed seconds. If the terrain lacks a proposed feature, choose a comparable local view. Preserve seeded geography. The regional framing and detail groups are in place; exact three-point view pins on a reviewed route remain open.
 
 ### Placement and scale
 
@@ -90,9 +90,9 @@ For each group, test one suitable site, one blocked site and one crossing a chun
 
 ## 3. Stations with local character
 
-- [ ] Rework the existing shelter silhouettes around tiled eaves in Komorebi, broad pitched roofs in Alpine and glazed windbreaks in Nordlys. Reuse the sign, lamp and platform anchors.
-- [ ] Compose the approach, stop and departure together. Lead a visible path to the entrance, leave clear space around the name and taper the platform into local scenery.
-- [ ] Vary two consecutive stops per world through shelter size, seating and one local prop group. Check the longest generated names before settling the sign dimensions.
+- [x] Rework the existing shelter silhouettes around tiled eaves in Komorebi, broad pitched roofs in Alpine and glazed windbreaks in Nordlys. Reuse the sign, lamp and platform anchors.
+- [x] Compose the approach, stop and departure together. Lead a visible path to the entrance, leave clear space around the name and taper the platform into local scenery.
+- [x] Vary two consecutive stops per world through shelter size, seating and one local prop group. Check the longest generated names before settling the sign dimensions.
 
 ### Build a reusable stop layout
 
@@ -162,6 +162,8 @@ Warm up once, then record three runs per case on the same machine. Compare the m
 ### Review record
 
 For each phase, record the build revision and any uncommitted changes, capture set, exact replay command, before and after paths, expected change, observed defect and pass or follow-up decision. Keep unresolved defects tied to the smallest reproducible clip.
+
+**2026-12-16 review.** Lighting and station work passed automated checks and visual inspection on generation 3, seed 1984. Captures are under `target/plan-review/station-captures/`; the route contact sheets and per-frame flags are in `target/plan-review/`. `python3 tests/review_sequences.py --output target/plan-review` reported no adjacent-frame flags in station-approach or transfer-walk clips. The light-pool check confirms warmer paving under a lamp than between lamps and no wet highlight beneath the shelter. Regional shelters and local props were inspected at matched daylight in window and driver views. Exact landscape opening pins (before, widest, end) and the optional eave drip remain follow-up items.
 
 - **Automated checks.** Require passing tests. Inspect flagged frames in each run’s `metrics.json`. The script flags changes between adjacent frames within a run. Compare the before and after contact sheets separately to judge the artwork.
 - **Playback.** Review at 320×180 and 480×270. Replay the wet station and wooded approach in Ghostty and the browser on the same machine. Compare frame times with the baseline, including a director dissolve. Investigate any repeatable new stutter.

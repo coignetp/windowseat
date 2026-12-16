@@ -492,16 +492,69 @@ impl Sprite {
         self.rect(c, 11, -16, 5, 1, beam);
         self.rect(c, -30, -24, 2, 24, beam);
         self.rect(c, 22, -24, 2, 24, beam);
+        let bench_width = [11, 18, 14][design];
         self.rect(c, -23, -7, 31, 2, beam);
         self.rect(c, -21, -5, 2, 5, timber);
         self.rect(c, 5, -5, 2, 5, timber);
-        self.rect(c, -12, -9, 18, 2, beam);
-        self.rect(c, -11, -7, 2, 5, timber);
-        self.rect(c, 4, -7, 2, 5, timber);
+        self.rect(c, -bench_width / 2, -9, bench_width, 2, beam);
+        self.rect(c, -bench_width / 2 + 1, -7, 2, 5, timber);
+        self.rect(c, bench_width / 2 - 1, -7, 2, 5, timber);
+        match (region, design) {
+            (Region::Komorebi, 0) => {
+                self.rect(c, -36, -5, 8, 5, beam);
+                self.rect(c, -35, -8, 6, 3, mix(timber, sign, 0.30));
+                self.line(c, (-33, -8), (-35, -14), mix(timber, rgb(0x68816c), 0.54));
+                self.line(c, (-31, -8), (-30, -15), rgb(0x68816c));
+            }
+            (Region::Komorebi, 1) => {
+                let rack = light.haze(rgb(0x706c70), 0.18);
+                for x in [27, 35] {
+                    self.line(c, (x, 0), (x, -7), rack);
+                }
+                self.poly(c, &[(27, -7), (29, -10), (33, -10), (35, -7)], rack);
+            }
+            (Region::Nordlys, 2) => {
+                self.rect(c, 7, -21, 12, 14, beam);
+                self.rect(c, 9, -19, 8, 10, glass);
+                self.line(c, (13, -19), (13, -9), beam);
+            }
+            _ => {}
+        }
         self.rect(c, 27, -18, 7, 18, rgb(0x87536b));
         self.rect(c, 28, -17, 5, 8, sign);
         self.rect(c, 28, -15, 4, 1, rgb(0x9d7380));
         self.rect(c, 29, -5, 3, 2, beam);
+    }
+
+    pub fn station_planter(self, c: &mut Canvas, light: Light, key: u64) {
+        let wood = light.haze(rgb(0x826953), 0.13);
+        let soil = light.haze(rgb(0x574b45), 0.12);
+        let leaf = light.haze(rgb(if key & 1 == 0 { 0x67826a } else { 0x788866 }), 0.16);
+        self.rect(c, -7, -7, 14, 6, wood);
+        self.rect(c, -6, -8, 12, 2, mix(wood, light.horizon, 0.2));
+        self.rect(c, -5, -6, 10, 2, soil);
+        for i in 0..5 {
+            let dx = ((hash(key ^ i) % 9) as i32) - 4;
+            let height = 4 + (hash(key ^ (i + 61)) % 6) as i32;
+            self.line(c, (dx / 2, -7), (dx, -7 - height), leaf);
+            self.rect(c, dx, -7 - height, 2, 2, mix(leaf, light.sun, 0.12));
+        }
+    }
+
+    pub fn station_bicycle_rack(self, c: &mut Canvas, light: Light, key: u64) {
+        let metal = light.haze(rgb(0x56545f), 0.16);
+        let highlight = mix(metal, light.horizon, 0.27);
+        self.line(c, (-16, 0), (17, 0), metal);
+        for (index, x) in [-12, 0, 12].into_iter().enumerate() {
+            let rise = 9 + (hash(key ^ index as u64) % 3) as i32;
+            self.line(c, (x, 0), (x, -rise), metal);
+            self.poly(
+                c,
+                &[(x - 4, -rise), (x - 3, -rise - 3), (x + 3, -rise - 3), (x + 4, -rise)],
+                highlight,
+            );
+        }
+        self.rect(c, -17, -1, 35, 2, metal);
     }
 
     pub fn station_flag(self, c: &mut Canvas, light: Light, offsets: [f64; 4]) {
@@ -526,20 +579,20 @@ impl Sprite {
         let text_width = (name.chars().count().min(24) * 4) as i32;
         let width = (text_width + 6).max(28);
         let left = -width / 2;
-        self.rect(c, left + 4, -15, 2, 15, dark);
-        self.rect(c, left + width - 6, -15, 2, 15, dark);
-        self.rect(c, left, -21, width, 10, dark);
-        self.rect(c, left + 1, -20, width - 2, 8, white);
-        let (x, y) = self.at(-text_width / 2, -19);
+        self.rect(c, left + 4, -26, 2, 26, dark);
+        self.rect(c, left + width - 6, -26, 2, 26, dark);
+        self.rect(c, left, -32, width, 10, dark);
+        self.rect(c, left + 1, -31, width - 2, 8, white);
+        let (x, y) = self.at(-text_width / 2, -30);
         if self.scale > 0.88 {
-            lettering(c, x, y, name, dark);
+            lettering(c, x, y, name, dark, self.scale);
         }
-        self.rect(c, left + 1, -13, width - 2, 1, rgb(0x826173));
+        self.rect(c, left + 1, -24, width - 2, 1, rgb(0x826173));
     }
 
 }
 
-pub fn lettering(c: &mut Canvas, x: i32, y: i32, name: &str, color: Color) {
+pub fn lettering(c: &mut Canvas, x: i32, y: i32, name: &str, color: Color, scale: f32) {
     for (i, ch) in name.chars().take(24).enumerate() {
         let bits = match ch.to_ascii_uppercase() {
             'A' => [2, 5, 7, 5, 5],
@@ -574,7 +627,57 @@ pub fn lettering(c: &mut Canvas, x: i32, y: i32, name: &str, color: Color) {
         for (row, value) in bits.into_iter().enumerate() {
             for column in 0..3 {
                 if value & (4 >> column) != 0 {
-                    c.dot(x + i as i32 * 4 + column, y + row as i32, color);
+                    let dx = ((i as i32 * 4 + column) as f32 * scale).round() as i32;
+                    let dy = (row as f32 * scale).round() as i32;
+                    c.dot(x + dx, y + dy, color);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pixels::{HEIGHT, WIDTH};
+
+    #[test]
+    fn long_station_names_fit_and_letters_start_above_the_scale_threshold() {
+        let names = (0..3)
+            .flat_map(|seed| {
+                (-12..=12).map(move |number| {
+                    crate::transport::station(seed, Region::Komorebi, number).name
+                })
+            })
+            .collect::<Vec<_>>();
+        let longest = names
+            .iter()
+            .max_by_key(|name| name.chars().count())
+            .unwrap();
+        assert!(longest.chars().count() <= 24);
+        let name = "ABCDEFGHIJKLMNOPQRSTUVWX";
+        let blank = "                        ";
+        let background = [1, 2, 3];
+        let light = Light::sunset();
+        let render = |scale, label| {
+            let mut canvas = Canvas::new();
+            canvas.pixels.fill(background);
+            Sprite::new(80, 60, scale).station_sign(&mut canvas, light, label);
+            canvas
+        };
+        let below_name = render(0.88, name);
+        let below_blank = render(0.88, blank);
+        let above_name = render(0.89, name);
+        let above_blank = render(0.89, blank);
+        assert_eq!(below_name.pixels, below_blank.pixels);
+        assert_ne!(above_name.pixels, above_blank.pixels);
+
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                let index = (y * WIDTH + x) as usize;
+                if above_name.pixels[index] != above_blank.pixels[index] {
+                    assert!((34..=126).contains(&x));
+                    assert!((31..=40).contains(&y));
                 }
             }
         }

@@ -91,6 +91,8 @@ impl DiagnosticRenderer {
                 },
                 Object::Attachment(_) => color(0xffffff),
                 Object::Station(_) | Object::Shelter(_) => color(0xffd76e),
+                Object::Planter(_) => color(0x87bb76),
+                Object::BicycleRack(_) => color(0xc3c4cb),
                 Object::Lamp => color(0xffffaa),
                 Object::Verge(_) => color(0x9aca77),
                 Object::Buoy(_) => color(0x70d7e8),
