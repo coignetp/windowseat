@@ -1,5 +1,6 @@
 //! Stateless variation shared by world generation, simulation and presentation.
-//! Input keys and these bit operations are part of the generation-1 replay format.
+//! Input keys and these bit operations are part of the seeded world replay
+//! contract; bump the world generation when a change alters generated layouts.
 
 pub fn hash(mut v: u64) -> u64 {
     v = (v ^ (v >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);

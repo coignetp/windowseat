@@ -1,13 +1,13 @@
 use crate::projection::View;
-use crate::random::{hash, unit};
-use crate::pixels::{mix, rgb, Canvas, HEIGHT, WIDTH};
-use crate::presets::Region;
+use crate::pixels::{mix, rgb, Canvas, WIDTH};
+use crate::presets::{Camera, Region};
 use crate::sky::{Light, HORIZON};
 use crate::palette::Material;
-use crate::world::{noise, smooth, LandmarkKind, World};
+use crate::scene::District;
+use crate::world::{noise, smooth, CatenaryPole, LandmarkKind};
 
-pub fn ridges(c: &mut Canvas, world: &World, x: f64, light: Light) {
-    let lift = match world.region {
+pub fn ridges(c: &mut Canvas, district: &District, x: f64, light: Light) {
+    let lift = match district.region {
         Region::Komorebi => 6.0,
         Region::Alpine => 54.0,
         Region::Nordlys => 43.0,
@@ -17,18 +17,19 @@ pub fn ridges(c: &mut Canvas, world: &World, x: f64, light: Light) {
         Material::MountainMiddle,
         Material::MountainNear,
     ];
-    let key = world.key();
-    let land = 1.0 - f64::from(world.water(x));
-    let canyon = world
-        .landmarks(x)
-        .into_iter()
+    let key = district.map.key;
+    let land = 1.0 - f64::from(district.water(x));
+    let canyon = district
+        .landmarks
+        .iter()
+        .copied()
         .filter(|spot| spot.kind == LandmarkKind::Canyon)
         .map(|spot| 1.0 - smooth((x - spot.x).abs() / (spot.radius + 530.0)))
         .fold(0.0, f64::max);
     for (layer, material) in materials.into_iter().enumerate() {
         let layer = layer as f64;
         let depth = 0.62 - layer as f32 * 0.20;
-        let base = world.region.material(material);
+        let base = district.region.material(material);
         let color = light.haze(
             mix(
                 mix(base, rgb(0x9d665a), canyon as f32 * 0.52),
@@ -58,7 +59,7 @@ pub fn ridges(c: &mut Canvas, world: &World, x: f64, light: Light) {
             c.dot(px, y, rim);
             if lift > 30.0 && height > 55.0 && layer < 1.5 {
                 let snow = light.haze(
-                    world.region.material(Material::MountainSnow),
+                    district.region.material(Material::MountainSnow),
                     depth * 0.70,
                 );
                 c.rect(
@@ -78,57 +79,138 @@ pub fn ridges(c: &mut Canvas, world: &World, x: f64, light: Light) {
 
 pub fn poles(
     c: &mut Canvas,
-    world: &World,
-    position: f64,
+    poles: &[CatenaryPole],
+    district: &crate::scene::District,
     view: &View,
     light: Light,
+    camera: Camera,
 ) {
     let dark = mix(
-        world.region.material(Material::UtilityShadow),
+        district.region.material(Material::UtilityShadow),
         rgb(0x151a2e),
         light.night,
     );
     let top = mix(dark, light.peach, 0.18);
-    let interval = 153.0;
-    let first = ((position - 410.0) / interval).floor() as i64;
-    let mut prev = None;
-    for offset in 0..8 {
-        let n = if view.screen_direction() < 0.0 {
-            first + offset
-        } else {
-            first + 7 - offset
-        };
-        let along =
-            n as f64 * interval + 125.0 + f64::from(unit(world.key() ^ n as u64)) * 15.0;
-        let x = view.track_x(along);
-        let y = 33 + (hash(world.key() ^ n as u64) % 20) as i32;
-        if let Some((px, py)) = prev {
-            for wire in [0, 7] {
-                let start = (px as i32).max(0);
-                let end = x.min(WIDTH);
-                for wx in start..end {
-                    let t = (wx - px) as f32 / (x - px) as f32;
-                    let wy = py as f32 + (y - py) as f32 * t + 48.0 * t * (1.0 - t);
-                    c.blend(
-                        wx,
-                        wy as i32 + wire,
-                        dark,
-                        if wire == 0 { 0.78 } else { 0.58 },
-                    );
+    let mut supports = Vec::new();
+    if camera == Camera::Exterior {
+        for pole in poles {
+            supports.push((view.track_x(pole.point.x), 225, 98, 3.5));
+        }
+    } else if view.broadside {
+        // Keep offscreen neighbours so the wires continue across the window.
+        // The near bank lies in front of the panoramic terrain clipping plane.
+        for pole in poles {
+            let x = view.track_x(pole.point.x);
+            let y = 33 + (pole.key % 9) as i32;
+            supports.push((x, crate::pixels::HEIGHT + 10, y, 4.0));
+        }
+    } else {
+        let mut previous = None;
+        for pole in poles {
+            let point = pole.point;
+            let ground = district.elevation(point, district.map.section(point.x)).meters;
+            // Clip the incoming span before projection, even when its first
+            // mast has already passed behind the driver.
+            let edge = view.cab_wire_start(point.z);
+            if let Some((x, height)) = previous {
+                if x < edge && edge <= point.x {
+                    let t = (edge - x) / (point.x - x);
+                    let altitude = height + (ground - height) * t + 12.0;
+                    let start = crate::geography::Point { x: edge, ..point };
+                    if let Some((_, _, y, _)) = view.project(start, altitude) {
+                        supports.push((0, 0, y, 0.0));
+                    }
                 }
             }
+            previous = Some((point.x, ground));
+            if let Some((_, x, base, scale)) = view.project(point, ground) {
+                supports.push((x, base, base - (12.0 * scale).round() as i32, scale));
+            }
         }
-        prev = Some((x, y));
-        c.rect(x - 2, y - 3, 4, HEIGHT - y + 4, dark);
-        c.rect(x + 1, y + 8, 1, HEIGHT - y, top);
-        c.rect(x - 14, y + 3, 28, 2, dark);
-        c.rect(x - 9, y + 8, 18, 1, top);
-        for dx in [-12, 0, 11] {
+        supports.reverse();
+    }
+
+    // Draw the spans first so each pole cleanly covers the wire ends.
+    for pair in supports.windows(2) {
+        let (ax, _, ay, _) = pair[0];
+        let (bx, _, by, _) = pair[1];
+        let span = bx - ax;
+        if span == 0 {
+            continue;
+        }
+        let start = ax.min(bx).max(0);
+        let end = ax.max(bx).min(WIDTH - 1);
+        let sag_depth = (span.abs() as f32 * 0.022).min(12.0);
+        for wire in [0, 5] {
+            for wx in start..=end {
+                let t = (wx - ax) as f32 / span as f32;
+                let sag = sag_depth * 4.0 * t * (1.0 - t);
+                let wy = ay as f32 + (by - ay) as f32 * t + sag;
+                c.blend(wx, wy.round() as i32 + wire, dark, 0.72);
+            }
+        }
+    }
+
+    for (x, ground, y, scale) in supports {
+        if scale == 0.0 || !(-32..WIDTH + 32).contains(&x) {
+            continue;
+        }
+        if scale < 1.0 {
+            let arm = (4.0 * scale).round().max(1.0) as i32;
+            c.line((x, y), (x, ground), dark);
+            c.line((x - arm, y), (x + arm, y), dark);
+            continue;
+        }
+        let half_arm = (4.0 * scale).round().max(5.0) as i32;
+        let shaft = (0.72 * scale).round().max(2.0) as i32;
+        c.rect(x - shaft / 2, y, shaft, ground - y + 1, dark);
+        c.rect(x + shaft / 2, y + 4, 1, ground - y - 3, top);
+        c.rect(x - half_arm, y + 3, half_arm * 2, 2, dark);
+        c.rect(x - half_arm + 2, y + 8, half_arm * 2 - 4, 1, top);
+        for dx in [-half_arm + 2, 0, half_arm - 2] {
             c.rect(x + dx, y - 1, 2, 4, top);
             c.dot(x + dx, y - 2, mix(top, light.sun, 0.24));
         }
-        c.rect(x - 3, 156, 6, 8, top);
-        c.rect(x - 3, 160, 6, 5, dark);
+        c.rect(x - shaft, ground - 6, shaft * 2 + 1, 6, dark);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pixels::Canvas;
+    use crate::presets::{Camera, Mode};
+    use crate::projection::View;
+    use crate::scene::Scene;
+    use crate::simulation::Ride;
+    use crate::world::World;
+
+    #[test]
+    fn exterior_poles_follow_track_positions() {
+        let ride = Ride {
+            camera: Camera::Exterior,
+            ..Ride::default()
+        };
+        let mut world = World::new(ride.seed, ride.region);
+        let scene = Scene::sample(&mut world, &ride);
+        let view = View::new(scene.pose, Mode::Train, Camera::Exterior, &scene.district);
+        let mut canvas = Canvas::new();
+        poles(
+            &mut canvas,
+            &scene.catenary_poles,
+            &scene.district,
+            &view,
+            scene.light,
+            ride.camera,
+        );
+
+        let row = &canvas.pixels[219 * WIDTH as usize..220 * WIDTH as usize];
+        for (x, pixel) in row.iter().enumerate() {
+            let at_base = scene.catenary_poles.iter().any(|pole| {
+                (view.track_x(pole.point.x) - x as i32).abs() <= 3
+            });
+            assert_eq!(*pixel != [0, 0, 0], at_base);
+        }
     }
 }
 

@@ -16,7 +16,41 @@ const SEEDS: [u64; 8] = [
     u64::MAX - 1,
     u64::MAX,
 ];
+const EXTENDED_SEEDS: [u64; 24] = [
+    7,
+    13,
+    99,
+    123,
+    256,
+    512,
+    1024,
+    4096,
+    65535,
+    1985,
+    2024,
+    1000003,
+    0x0123_4567_89ab_cdef,
+    0x0fed_cba9_8765_4321,
+    0x1111_2222_3333_4444,
+    0x9999_aaaa_bbbb_cccc,
+    0x0123_0123_0123_0123,
+    0xeeee_eeee_eeee_eeee,
+    0x7fff_ffff_ffff_ffff,
+    0x8000_0000_0000_0001,
+    0xdead_beef_cafe_babe,
+    0x1357_9bdf_2468_ace0,
+    0xa5a5_5a5a_a5a5_5a5a,
+    u64::MAX - 2,
+];
 const STEP: f64 = 0.05;
+
+fn seeds() -> Vec<u64> {
+    let mut seeds = SEEDS.to_vec();
+    if std::env::var_os("WINDOWSEAT_EXTENDED_SWEEP").is_some() {
+        seeds.extend(EXTENDED_SEEDS);
+    }
+    seeds
+}
 
 #[derive(Clone, Copy)]
 struct Sample<'a> {
@@ -202,7 +236,7 @@ fn check_boundary(world: &World, x: f64, boundary: &str) {
 #[test]
 fn terrain_and_routes_at_boundaries() {
     for region in REGIONS {
-        for seed in SEEDS {
+        for seed in seeds() {
             let world = World::new(seed, region);
             for chunk in -40..=40 {
                 check_boundary(&world, f64::from(chunk) * CHUNK, "chunk edge");
@@ -239,11 +273,49 @@ fn terrain_and_routes_at_boundaries() {
     }
 }
 
+#[test]
+#[should_panic(expected = "track extrapolated step")]
+fn injected_height_jump_at_a_chunk_edge_is_rejected() {
+    let world = World::new(1984, Region::Komorebi);
+    let sample = Sample {
+        world: &world,
+        point: Point { x: 0.0, z: 0.0 },
+        boundary: "injected chunk edge defect",
+        test: "injected_height_jump_at_a_chunk_edge_is_rejected",
+    };
+    check_profile(
+        sample,
+        "track",
+        |x| if x < 0.0 { 0.0 } else { 1.0 },
+        0.002,
+        0.04,
+        0.002,
+    );
+}
+
 fn district_at(world: &World, x: f64) -> District {
+    let stations = transport::around(world.seed, world.region, x);
     District {
         region: world.region,
         map: world.geography(),
-        stops: transport::around(world.seed, world.region, x).map(|stop| stop.x),
+        stops: std::array::from_fn(|i| stations[i].x),
+        lamps: stations
+            .iter()
+            .flat_map(|station| [-33.0, 44.0].map(|offset| crate::geography::Point {
+                x: station.x + offset,
+                z: 11.2,
+            }))
+            .collect(),
+        shelters: stations
+            .iter()
+            .map(|station| {
+                let design = station.number.rem_euclid(3) as usize;
+                crate::geography::Point {
+                    x: station.x + [17.0, 21.0, 19.0][design],
+                    z: 12.6,
+                }
+            })
+            .collect(),
         landmarks: world.landmarks(x),
     }
 }
@@ -251,7 +323,7 @@ fn district_at(world: &World, x: f64) -> District {
 #[test]
 fn platform_has_an_intentional_transverse_step() {
     for region in REGIONS {
-        for seed in SEEDS {
+        for seed in seeds() {
             let world = World::new(seed, region);
             let stop = transport::station(seed, region, 0);
             let district = district_at(&world, stop.x);
@@ -354,7 +426,7 @@ fn check_bridge(world: &mut World, bridge: Landmark) {
 #[test]
 fn bridge_ends_follow_track_grade() {
     for region in REGIONS {
-        for seed in SEEDS {
+        for seed in seeds() {
             let mut world = World::new(seed, region);
             for number in -3..3 {
                 let from = transport::station(seed, region, number);
@@ -372,7 +444,7 @@ fn bridge_ends_follow_track_grade() {
 #[test]
 fn verge_plants_clear_routes_and_water_at_chunk_edges() {
     for region in REGIONS {
-        for seed in SEEDS {
+        for seed in seeds() {
             let mut world = World::new(seed, region);
             for x in [-CHUNK, 0.0, CHUNK] {
                 let ride = Ride {

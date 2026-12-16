@@ -42,7 +42,7 @@ impl View {
         let setback: f64 = if broadside { 170.0 } else { 0.0 };
         let focal = if broadside { SIDE_FOCAL } else { FOCAL };
         let height = match (camera, mode) {
-            (Camera::Exterior, Mode::Train) => 81.0 * setback / focal,
+            // Keep the outside train shot above the raised near-bank relief.
             _ if broadside => 41.0,
             (Camera::Exterior, _) => 7.5,
             (Camera::Driver, Mode::Walk) => 1.65,
@@ -121,10 +121,6 @@ impl View {
         self.focal / self.setback
     }
 
-    pub fn screen_direction(&self) -> f64 {
-        self.screen_direction
-    }
-
     pub fn bridge_span(&self, district: &District) -> Option<std::ops::Range<i32>> {
         district.landmarks.iter().find_map(|spot| {
             if spot.kind != LandmarkKind::Bridge {
@@ -153,7 +149,12 @@ impl View {
         (f64::from(HORIZON) + (self.altitude - altitude) * self.focal / depth).floor() as i32
     }
 
-    fn project(&self, p: Point, altitude: f64) -> Option<(f64, i32, i32, f32)> {
+    /// Where the left edge of the forward cab view meets the pole line.
+    pub(crate) fn cab_wire_start(&self, z: f64) -> f64 {
+        self.eye.x + (self.eye.z - z) * self.focal / f64::from(WIDTH / 2)
+    }
+
+    pub(crate) fn project(&self, p: Point, altitude: f64) -> Option<(f64, i32, i32, f32)> {
         let dx = p.x - self.eye.x;
         let dz = p.z - self.eye.z;
         let depth = dx * self.cos + dz * self.sin;
@@ -187,6 +188,8 @@ struct GroundColors {
     boundary: Color,
     night_rain: f32,
     night: f32,
+    wetness: f32,
+    accumulation: f32,
     stone: Color,
     snow: Color,
 }
@@ -224,6 +227,8 @@ impl GroundColors {
             boundary: shade(0xd1ad6e),
             night_rain: light.night * weather.rain,
             night: light.night,
+            wetness: weather.wetness,
+            accumulation: weather.accumulation,
             snow: shade(0xd0d0ce),
             stone: shade(match region {
                 Region::Alpine | Region::Nordlys => 0x818893,
@@ -257,8 +262,26 @@ impl GroundColors {
             let yellow = (3.5..4.0).contains(&z);
             let edge = (3.15..3.5).contains(&z) || (13.05..13.5).contains(&z);
             let joint = x.rem_euclid(5.5) < 0.17 || z.rem_euclid(2.4) < 0.10;
-            let pool = (1.0 - station as f32 / 53.0).clamp(0.0, 1.0) * self.night;
-            let paved = mix(self.platform, rgb(0xb39472), pool * 0.49);
+            let pool = district.lamp_pool(point);
+            let power = ((f64::from(self.night) - 0.27) / 0.30).clamp(0.0, 1.0) as f32;
+            let covered = district.sheltered(point);
+            let lit = pool * power;
+            let paved = mix(self.platform, rgb(0xc39668), lit * 0.52);
+            let cell = hash(
+                district.map.key
+                    ^ (x * 1.7).floor() as i64 as u64
+                    ^ ((z * 4.0).floor() as i64 as u64).rotate_left(17),
+            );
+            let streak = if !covered
+                && self.accumulation < self.wetness + 0.08
+                && cell % 5 < 2
+                && (z * 5.0).rem_euclid(2.8) < 0.62
+            {
+                self.wetness * lit * (0.18 + unit(cell) * 0.16)
+            } else {
+                0.0
+            };
+            let paved = mix(paved, mix(rgb(0xd0a47d), self.reflect, 0.30), streak);
             return Some(if yellow {
                 self.boundary
             } else if edge || joint {
@@ -567,7 +590,12 @@ pub fn render(
             Object::Shelter(design) => {
                 let size = (scale * 0.25).min(1.8);
                 if size >= 0.13 {
-                    Sprite::new(x, y, size).station_shelter(c, local_light, design);
+                    Sprite::new(x, y, size).station_shelter(
+                        c,
+                        local_light,
+                        scene.district.region,
+                        design,
+                    );
                 }
             }
             Object::Lamp => {
@@ -579,7 +607,7 @@ pub fn render(
             Object::Verge(key) => {
                 let size = (scale * 0.10).min(2.2);
                 if size >= 0.18 {
-                    Sprite::new(x, y, size).verge(c, local_light, key);
+                    Sprite::new(x, y, size).verge(c, local_light, scene.district.region, key);
                 }
             }
             Object::Buoy(red) => {

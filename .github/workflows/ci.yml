@@ -1,0 +1,27 @@
+name: Rust checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 4 * * 1'
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+      - name: Build WebAssembly viewer
+        run: rustup target add wasm32-unknown-unknown && cargo build --release --locked --lib --target wasm32-unknown-unknown
+      - name: Extended terrain sweep
+        if: github.event_name == 'schedule'
+        env:
+          WINDOWSEAT_EXTENDED_SWEEP: '1'
+        run: cargo test --locked terrain_sweep
+      - name: Long deterministic journey
+        if: github.event_name == 'schedule'
+        run: cargo run --locked -- --seed 1984 --simulate 48:00:00 --no-save

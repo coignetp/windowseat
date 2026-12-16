@@ -105,6 +105,31 @@ fn cab_and_tracking_shots_survive_still_mode() {
 }
 
 #[test]
+fn driver_camera_keeps_sky_open_above_the_raised_banks() {
+    let mut ride = Ride {
+        seed: 1984,
+        elapsed: 60.0,
+        weather: Weather::Clear,
+        camera: Camera::Driver,
+        ..Ride::default()
+    };
+    let mut renderer = Renderer::new(&ride, true);
+    for region in REGIONS {
+        ride.region = region;
+        let pixels = frame(&mut renderer, &ride);
+        let horizon_sky = pixel(&pixels, 240, 15);
+        let open_edges = [40, 80, 400, 440]
+            .into_iter()
+            .filter(|&x| pixel(&pixels, x, 15) == horizon_sky)
+            .count();
+        assert!(
+            open_edges >= 3,
+            "{region}: raised banks closed the driver's upper view"
+        );
+    }
+}
+
+#[test]
 fn director_matches_manual_frames_after_world_and_cache_changes() {
     let mut ride = Ride {
         camera: Camera::Director,

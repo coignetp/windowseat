@@ -5,6 +5,7 @@ mod audio;
 mod cli;
 mod collision;
 mod director;
+mod diagnostic;
 mod geography;
 mod landscape;
 mod navigation;
@@ -127,8 +128,8 @@ fn simulate(opt: &Options, seconds: f64) -> Result<()> {
     if let Some(timeline) = timeline {
         timeline.finish(ride.elapsed);
     }
-    println!("{seconds:.0}s simulated · {:.1} km covered · {stops} stops · {peak} cached chunks peak · clock {} to {}",
-        meters/1000.0,clock_text(initial_clock),clock_text(ride.clock()));
+    println!("seed {} generation {} · {seconds:.0}s simulated · {:.1} km covered · {stops} stops · {peak} cached chunks peak · clock {} to {}",
+        ride.seed, world::GENERATION, meters/1000.0,clock_text(initial_clock),clock_text(ride.clock()));
     Ok(())
 }
 
@@ -437,12 +438,10 @@ fn ride(opt: &Options) -> Result<()> {
                     KeyCode::Right => ride.elapsed = (ride.elapsed + 30.0).min(1.0e12),
                     KeyCode::Up => play.rate = (play.rate * 1.5).min(8.0),
                     KeyCode::Down => play.rate = (play.rate / 1.5).max(0.25),
-                    KeyCode::Char('1') => ride.camera = Camera::Landscape,
-                    KeyCode::Char('2') => ride.camera = Camera::Window,
-                    KeyCode::Char('3') => ride.camera = Camera::Carriage,
-                    KeyCode::Char('4') => ride.camera = Camera::Driver,
-                    KeyCode::Char('5') => ride.camera = Camera::Exterior,
-                    KeyCode::Char('6') => ride.camera = Camera::Director,
+                    KeyCode::Char('1') => ride.camera = Camera::Window,
+                    KeyCode::Char('2') => ride.camera = Camera::Carriage,
+                    KeyCode::Char('3') => ride.camera = Camera::Driver,
+                    KeyCode::Char('4') => ride.camera = Camera::Exterior,
                     KeyCode::Char('t' | 'T') => ride.change_mode(Mode::Train),
                     KeyCode::Char('w' | 'W') => ride.change_mode(Mode::Walk),
                     KeyCode::Char('d' | 'D') => ride.change_mode(Mode::Drive),
@@ -461,6 +460,10 @@ fn ride(opt: &Options) -> Result<()> {
                         }
                     }
                     KeyCode::Char('r' | 'R') if ride.mode != Mode::Train => ride.turn_around(),
+                    KeyCode::Char('g' | 'G') => {
+                        ride.cycle_world();
+                        message = Some(format!("World {}", ride.region));
+                    }
                     KeyCode::Char('n' | 'N') => {
                         ride.seed = world::fresh_seed();
                         ride.elapsed = 0.0;
@@ -498,7 +501,7 @@ fn ride(opt: &Options) -> Result<()> {
                     }
                     _ => continue,
                 }
-                let jump = matches!(key.code, KeyCode::Left | KeyCode::Right | KeyCode::Char('n' | 'N'))
+                let jump = matches!(key.code, KeyCode::Left | KeyCode::Right | KeyCode::Char('n' | 'N' | 'g' | 'G'))
                     || (ride.mode != Mode::Train && matches!(key.code, KeyCode::Char('r' | 'R' | 'f' | 'F')));
                 if old_mode != ride.mode || jump {
                     renderer.change(now, None);
@@ -541,7 +544,13 @@ fn work() -> Result<()> {
     } else if let Some(path) = &opt.export {
         let mut rgb = Vec::new();
         let (w, h) = opt.resolution;
-        Renderer::new(&opt.ride, opt.cache).frame(&opt.ride, w, h, &mut rgb);
+        if opt.diagnostic {
+            let mut world = world::World::new(opt.ride.seed, opt.ride.region);
+            let scene = scene::Scene::sample(&mut world, &opt.ride);
+            diagnostic::DiagnosticRenderer::default().frame(&scene, w, h, &mut rgb);
+        } else {
+            Renderer::new(&opt.ride, opt.cache).frame(&opt.ride, w, h, &mut rgb);
+        }
         output::png(path, w, h, &rgb)?;
         println!("{}", path.display());
     } else if let Some(count) = opt.benchmark {

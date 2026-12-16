@@ -369,9 +369,44 @@ impl Sprite {
         }
     }
 
-    pub fn verge(self, c: &mut Canvas, light: Light, key: u64) {
+    pub fn verge(self, c: &mut Canvas, light: Light, region: Region, key: u64) {
         let stems = light.haze(rgb(0x5f705d), 0.16);
         let petal = light.haze(rgb(if key & 1 == 0 { 0xcda77f } else { 0xbb8691 }), 0.13);
+        if key % 4 == 0 {
+            match region {
+                Region::Komorebi => {
+                    let wood = light.haze(rgb(0x826953), 0.14);
+                    self.line(c, (-13, -7), (12, -7), wood);
+                    self.line(c, (-13, -3), (12, -3), wood);
+                    for x in [-12, -3, 6, 11] {
+                        self.rect(c, x, -9, 2, 10, wood);
+                    }
+                    self.line(c, (-13, -8), (12, -8), mix(wood, light.horizon, 0.23));
+                    return;
+                }
+                Region::Alpine => {
+                    let stone = light.haze(rgb(0x827f79), 0.16);
+                    let cap = light.haze(rgb(0xb0a897), 0.22);
+                    for (x, y, w) in [(-14, -5, 8), (-7, -7, 9), (1, -5, 8), (8, -7, 7)] {
+                        self.rect(c, x, y, w, 5, stone);
+                        self.line(c, (x, y), (x + w - 1, y), cap);
+                    }
+                    self.rect(c, -11, -2, 7, 2, mix(stone, cap, 0.34));
+                    self.rect(c, 2, -2, 8, 2, mix(stone, cap, 0.34));
+                    return;
+                }
+                Region::Nordlys => {
+                    let post = light.haze(rgb(0x67575b), 0.15);
+                    let cap = light.haze(rgb(0xd0a47d), 0.23);
+                    for x in [-10, -2, 6, 13] {
+                        self.rect(c, x, -15, 2, 15, post);
+                        self.rect(c, x - 1, -15, 4, 2, cap);
+                    }
+                    self.line(c, (-11, -8), (14, -8), mix(post, cap, 0.4));
+                    return;
+                }
+            }
+        }
         for i in 0..6 {
             let hash = crate::random::hash(key ^ i);
             let x = (hash % 23) as i32 - 11;
@@ -383,7 +418,13 @@ impl Sprite {
         }
     }
 
-    pub fn station_shelter(self, c: &mut Canvas, light: Light, design: usize) {
+    pub fn station_shelter(
+        self,
+        c: &mut Canvas,
+        light: Light,
+        region: Region,
+        design: usize,
+    ) {
         let beam = light.haze(rgb([0x534752, 0x40595f, 0x694751][design]), 0.17);
         let timber = light.haze(rgb([0xa78979, 0x8b9b8a, 0xb38d79][design]), 0.21);
         let tile = light.haze(rgb([0x655f75, 0x47727c, 0x8f6266][design]), 0.22);
@@ -393,33 +434,70 @@ impl Sprite {
             light.night * 0.77,
         );
         let sign = mix(rgb(0xd0b391), light.sun, 0.33);
-        self.rect(c, -29, -24, 52, 22, beam);
-        self.rect(c, -26, -21, 46, 16, timber);
-        self.rect(c, -23, -19, 29, 11, glass);
-        self.rect(c, -21, -19, 25, 2, mix(glass, sign, light.night * 0.62));
-        for x in [-23, -14, -5, 4] {
-            self.rect(c, x, -19, 1, 11, beam);
+        match region {
+            Region::Komorebi => {
+                self.rect(c, -29, -24, 52, 22, beam);
+                self.rect(c, -26, -21, 46, 16, timber);
+                self.rect(c, -23, -19, 29, 11, glass);
+                for x in [-23, -14, -5, 4] {
+                    self.rect(c, x, -19, 1, 11, beam);
+                }
+                self.poly(
+                    c,
+                    &[(-36, -22), (-30, -29), (21, -31), (31, -24), (30, -21)],
+                    tile,
+                );
+                self.line(c, (-30, -29), (21, -31), timber);
+                self.line(c, (-35, -22), (30, -22), beam);
+                self.line(c, (-29, -25), (25, -27), mix(tile, beam, 0.38));
+            }
+            Region::Alpine => {
+                self.rect(c, -27, -24, 49, 22, beam);
+                self.rect(c, -23, -20, 41, 14, timber);
+                self.rect(c, -20, -19, 25, 9, glass);
+                self.rect(c, -22, -5, 42, 3, mix(tile, beam, 0.44));
+                self.poly(
+                    c,
+                    &[
+                        (-39, -22),
+                        (-28, -29),
+                        (0, -41),
+                        (29, -29),
+                        (39, -22),
+                        (35, -20),
+                        (0, -35),
+                        (-35, -20),
+                    ],
+                    tile,
+                );
+                self.line(c, (-28, -29), (0, -40), timber);
+                self.line(c, (0, -40), (29, -29), timber);
+                self.line(c, (-38, -22), (38, -22), beam);
+            }
+            Region::Nordlys => {
+                self.rect(c, -29, -24, 52, 22, beam);
+                self.rect(c, -26, -21, 46, 16, glass);
+                self.rect(c, 5, -21, 15, 16, timber);
+                self.rect(c, -23, -19, 25, 11, mix(glass, sign, light.night * 0.62));
+                for x in [-23, -13, -3, 7, 17] {
+                    self.rect(c, x, -20, 1, 14, beam);
+                }
+                self.poly(c, &[(-35, -23), (-29, -28), (23, -30), (31, -24), (30, -22)], tile);
+                self.line(c, (-30, -28), (23, -30), timber);
+                self.line(c, (-35, -23), (31, -23), beam);
+            }
         }
-        self.line(c, (-22, -13), (4, -18), mix(glass, sign, 0.37));
         self.rect(c, 10, -20, 8, 7, sign);
         self.rect(c, 11, -18, 6, 1, beam);
         self.rect(c, 11, -16, 5, 1, beam);
-        self.poly(
-            c,
-            &[(-33, -23), (-28, -28), (20, -30), (27, -25), (26, -22)],
-            tile,
-        );
-        self.line(c, (-28, -28), (20, -30), timber);
-        if design == 2 {
-            self.line(c, (-30, -25), (24, -27), mix(tile, beam, 0.49));
-            self.line(c, (-32, -24), (26, -26), timber);
-        }
-        self.line(c, (-33, -23), (26, -24), beam);
         self.rect(c, -30, -24, 2, 24, beam);
         self.rect(c, 22, -24, 2, 24, beam);
         self.rect(c, -23, -7, 31, 2, beam);
         self.rect(c, -21, -5, 2, 5, timber);
         self.rect(c, 5, -5, 2, 5, timber);
+        self.rect(c, -12, -9, 18, 2, beam);
+        self.rect(c, -11, -7, 2, 5, timber);
+        self.rect(c, 4, -7, 2, 5, timber);
         self.rect(c, 27, -18, 7, 18, rgb(0x87536b));
         self.rect(c, 28, -17, 5, 8, sign);
         self.rect(c, 28, -15, 4, 1, rgb(0x9d7380));

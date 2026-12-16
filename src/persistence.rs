@@ -41,13 +41,17 @@ impl State {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(error) => return Err(error),
         };
-        let state: Self = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-        if state.generation != GENERATION {
+        let mut state: Self = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+        if state.generation > GENERATION || state.generation == 0 {
             return Err(io::Error::other(format!(
                 "State uses world generation {}. This build uses {}.",
                 state.generation, GENERATION
             )));
         }
+        // Earlier generations use the same ride coordinates and clock. Keep
+        // their history and bookmarks usable; the next save records them under
+        // the current terrain version.
+        state.generation = GENERATION;
         let valid = |ride: &Ride| {
             ride.elapsed.is_finite()
                 && ride.elapsed.abs() <= 1.0e12

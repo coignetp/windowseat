@@ -1,13 +1,12 @@
 use crate::atmosphere;
-use crate::weather::Conditions;
-use crate::pixels::{mix, rgb, Canvas};
+use crate::pixels::Canvas;
 use crate::presets::{Camera, Mode, Region};
 use crate::scene::Scene;
 use crate::simulation::Ride;
 use crate::sky::{self, Light};
 use crate::views;
 use crate::world::{smooth, World};
-use crate::{art, director};
+use crate::art;
 use crate::{landscape, projection};
 
 /// Only interactive input uses wall time. Saved frames and director dissolves
@@ -89,7 +88,20 @@ impl Renderer {
 
     pub fn frame(&mut self, ride: &Ride, width: u32, height: u32, rgb: &mut Vec<u8>) {
         let scene = self.sample(ride);
-        self.compose(ride, &scene);
+        self.frame_scene(ride, &scene, width, height, rgb);
+    }
+
+    /// Render a previously sampled scene. Callers can pass the same immutable
+    /// snapshot to another renderer for geometry and attachment comparisons.
+    pub fn frame_scene(
+        &mut self,
+        ride: &Ride,
+        scene: &Scene,
+        width: u32,
+        height: u32,
+        rgb: &mut Vec<u8>,
+    ) {
+        self.compose(ride, scene);
         self.canvas.scale_into(width, height, rgb);
     }
 
@@ -103,38 +115,45 @@ impl Renderer {
     }
 
     fn compose(&mut self, ride: &Ride, scene: &Scene) {
-        let (camera, transition) = director::composition(ride, &self.world);
+        let (camera, transition) = if ride.camera == Camera::Director {
+            scene.director
+        } else {
+            (ride.camera, None)
+        };
         if let Some((previous, _)) = transition {
-            self.draw(ride, scene, previous);
+            self.draw(scene, previous);
             self.outgoing.clone_from(&self.canvas.pixels);
         }
-        self.draw(ride, scene, camera);
+        self.draw(scene, camera);
         if let Some((_, progress)) = transition {
             self.canvas.dissolve_from(&self.outgoing, progress);
         }
     }
 
-    fn draw(&mut self, ride: &Ride, scene: &Scene, camera: Camera) {
+    fn draw(&mut self, scene: &Scene, camera: Camera) {
         let weather = scene.weather;
-        let seconds = ride.elapsed;
+        let seconds = scene.seconds;
         let x = scene.pose.point.x;
-        let view = projection::View::new(scene.pose, ride.mode, camera, &scene.district);
+        let mode = scene.mode;
+        let region = scene.district.region;
+        let seed = scene.seed;
+        let view = projection::View::new(scene.pose, mode, camera, &scene.district);
         let light = view.lighting(scene.light);
-        let key = (ride.seed, light);
+        let key = (seed, light);
         if !self.cache || self.cached_sky.as_ref() != Some(&key) {
-            sky::backdrop(&mut self.base, light, ride.seed);
+            sky::backdrop(&mut self.base, light, seed);
             self.cached_sky = Some(key);
         }
         self.canvas.pixels.copy_from_slice(&self.base.pixels);
         let c = &mut self.canvas;
-        if ride.region == Region::Nordlys {
-            atmosphere::aurora(c, light, seconds, ride.seed);
+        if region == Region::Nordlys {
+            atmosphere::aurora(c, light, seconds, seed);
         }
-        sky::clouds(c, light, ride.seed, seconds);
-        let wet = self.world.water(x);
+        sky::clouds(c, light, seed, seconds);
+        let wet = scene.district.water(x);
         let lateral = view.lateral();
-        sky::waves(c, light, ride.seed, seconds, -x * lateral);
-        let coast = if ride.region == Region::Komorebi {
+        sky::waves(c, light, seed, seconds, -x * lateral);
+        let coast = if region == Region::Komorebi {
             let proximity = 1.0 - smooth(((x - scene.origin).abs() - 190.0) / 1350.0);
             (proximity * smooth((lateral - 0.7) / 0.3)) as f32
         } else {
@@ -142,11 +161,11 @@ impl Renderer {
         };
         if coast < 1.0 {
             let ridge_view = x + scene.pose.point.z * 1.5 + lateral * 1650.0;
-            landscape::ridges(c, &self.world, ridge_view, light);
+            landscape::ridges(c, &scene.district, ridge_view, light);
         }
         if coast > 0.0 {
             c.layer((0, 85, 480, 90), coast, |c| {
-                art::coast_ridges(c, light, ride.seed, scene.origin - x, 0);
+                art::coast_ridges(c, light, seed, scene.origin - x, 0);
             });
         }
         if wet > 0.45 && weather.rain < 0.31 {
@@ -154,28 +173,27 @@ impl Renderer {
                 * smooth((f64::from(wet) - 0.45) / 0.12)
                 * smooth((0.56 - f64::from(light.night)) / 0.12);
             c.layer((0, 96, 480, 22), visibility as f32, |c| {
-                art::gulls(c, light, ride.seed, x, seconds);
+                art::gulls(c, light, seed, x, seconds);
             });
         }
         projection::render(c, scene, &view, light);
-        if ride.mode == Mode::Train {
+        if mode == Mode::Train {
             if view.broadside {
                 if camera == Camera::Exterior {
                     if let Some(span) = view.bridge_span(&scene.district) {
-                        landscape::bridge(c, span, light, ride.region);
+                        landscape::bridge(c, span, light, region);
                     }
                 }
-                opposing_train(c, scene, &view, light, ride);
-                landscape::poles(c, &self.world, x, &view, light);
+                opposing_train(c, scene, &view, light);
             }
             if camera == Camera::Exterior {
                 views::side_track(c, scene, &view, light);
-                views::train_body(c, 105, 219, 3, ride.region, light, ride.seed);
+                views::train_body(c, 105, 219, 3, region, light, seed);
             }
+            landscape::poles(c, &scene.catenary_poles, &scene.district, &view, light, camera);
         }
-        wet_ground(c, weather, light, ride.mode);
-        atmosphere::precipitation(c, weather, light, self.world.key(), seconds);
-        match (camera, ride.mode) {
+        atmosphere::precipitation(c, weather, light, scene.district.map.key, seconds);
+        match (camera, mode) {
             (Camera::Window, Mode::Train) => {
                 art::frame(c, light);
                 atmosphere::glass_rain(c, weather, light, seconds);
@@ -184,39 +202,14 @@ impl Renderer {
                 atmosphere::glass_rain(c, weather, light, seconds);
                 views::carriage(c, light, seconds);
             }
-            (Camera::Driver, Mode::Train | Mode::Drive) => views::cab(c, light, ride.mode),
+            (Camera::Driver, Mode::Train | Mode::Drive) => views::cab(c, light, mode),
             (Camera::Landscape | Camera::Driver, Mode::Sail) => views::bow(c, light, seconds),
             _ => {}
         }
     }
 }
 
-fn wet_ground(c: &mut Canvas, weather: Conditions, light: Light, mode: Mode) {
-    if mode == Mode::Sail || weather.wetness + weather.accumulation < 0.1 {
-        return;
-    }
-    for y in 218..270 {
-        let extent = if y % 8 > 3 { 1 } else { 2 };
-        for x in (y % 7..480).step_by(9) {
-            for dx in 0..extent {
-                let tone = if weather.accumulation > weather.wetness {
-                    rgb(0xb9c2cf)
-                } else {
-                    mix(light.horizon, light.deep, 0.42)
-                };
-                c.blend(
-                    x + dx,
-                    y,
-                    tone,
-                    (weather.wetness * 0.24 + weather.accumulation * 0.43)
-                        * ((x % 37 + 12) as f32 / 50.0),
-                );
-            }
-        }
-    }
-}
-
-fn opposing_train(c: &mut Canvas, scene: &Scene, view: &projection::View, light: Light, ride: &Ride) {
+fn opposing_train(c: &mut Canvas, scene: &Scene, view: &projection::View, light: Light) {
     let Some(other) = scene.passing_train else { return };
     let px = view.track_x(other);
     if (-190..690).contains(&px) {
@@ -225,9 +218,9 @@ fn opposing_train(c: &mut Canvas, scene: &Scene, view: &projection::View, light:
             px - 135,
             196,
             3,
-            ride.region,
+            scene.district.region,
             light,
-            ride.seed ^ 341,
+            scene.seed ^ 341,
         );
     }
 }

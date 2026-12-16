@@ -48,6 +48,19 @@ impl Default for Ride {
 }
 
 impl Ride {
+    pub fn cycle_world(&mut self) {
+        self.region = match self.region {
+            Region::Komorebi => Region::Alpine,
+            Region::Alpine => Region::Nordlys,
+            Region::Nordlys => Region::Komorebi,
+        };
+        // Manual positions and interactions belong to the previous geography.
+        self.transfer = None;
+        self.navigation = None;
+        self.contact = None;
+        self.yielding.clear();
+    }
+
     pub fn pose(&self) -> Pose {
         let time = self.travel_time();
         if self.mode == Mode::Train {

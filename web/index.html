@@ -29,9 +29,8 @@
         <option value="2">Nordlys</option>
       </select></label>
       <label>View <select id="camera">
-        <option value="1">Window</option><option value="0">Landscape</option>
-        <option value="2">Carriage</option><option value="3">Driver</option>
-        <option value="4">Exterior</option><option value="5">Director</option>
+        <option value="0">Window</option><option value="1">Carriage</option>
+        <option value="2">Driver</option><option value="3">Exterior</option>
       </select></label>
       <label>Seed <input id="seed" type="number" min="0" max="4294967295" value="1984"></label>
       <button id="pause" type="button">Pause</button>
@@ -50,6 +49,17 @@
     let engine;
     let wasm;
 
+    const region = document.querySelector('#region');
+    let redraw = true;
+    region.addEventListener('change', () => { redraw = true; });
+    window.addEventListener('keydown', event => {
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey ||
+          event.target instanceof HTMLInputElement || event.key.toLowerCase() !== 'g') return;
+      event.preventDefault();
+      region.selectedIndex = (region.selectedIndex + 1) % region.options.length;
+      redraw = true;
+    });
+
     button.addEventListener('click', () => {
       paused = !paused;
       if (paused) pausedAt = performance.now();
@@ -65,13 +75,14 @@
       status.textContent = 'Engine ready';
 
       function draw(now) {
-        if (!paused) {
-          const elapsed = elapsedOffset + now / 1000;
+        if (!paused || redraw) {
+          redraw = false;
+          const elapsed = elapsedOffset + (paused ? pausedAt : now) / 1000;
           const pointer = wasm.windowseat_frame(
             engine,
             elapsed,
             Number(document.querySelector('#seed').value) >>> 0,
-            Number(document.querySelector('#region').value),
+            Number(region.value),
             Number(document.querySelector('#camera').value),
           );
           const rgb = new Uint8Array(wasm.memory.buffer, pointer, frameBytes);

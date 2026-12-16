@@ -15,6 +15,7 @@ pub struct Options {
     pub resolution: (u32, u32),
     pub encoding: Encoding,
     pub export: Option<PathBuf>,
+    pub diagnostic: bool,
     pub benchmark: Option<usize>,
     pub simulate: Option<f64>,
     pub timeline: bool,
@@ -36,6 +37,7 @@ impl Default for Options {
             resolution: (960, 540),
             encoding: Encoding::Zlib,
             export: None,
+            diagnostic: false,
             benchmark: None,
             simulate: None,
             timeline: false,
@@ -90,6 +92,17 @@ fn resolution(v: &str) -> Result<(u32, u32)> {
     }
 }
 
+fn validate_generation(generation: u32) -> Result<()> {
+    if generation == GENERATION {
+        Ok(())
+    } else {
+        Err(format!(
+            "This moment requires world generation {generation}, but this build supports generation {GENERATION}."
+        )
+        .into())
+    }
+}
+
 const HELP: &str = "\
 Windowseat · An endless railway journey for Ghostty
 
@@ -103,7 +116,7 @@ Scenery
   --world WORLD                    komorebi, alpine, nordlys
   --weather WEATHER                {weather}
   --time HH:MM                     Initial local time, default 17:30
-  --camera CAMERA                  landscape, window, carriage, driver, exterior, director
+  --camera CAMERA                  window, carriage, driver, exterior
   --at SECONDS|HH:MM:SS             Seek to an elapsed travel time
   --train-offset SECONDS           Align the railway timetable after boarding
   --still                          Hold the viewpoint and clock while waves and clouds move
@@ -126,6 +139,7 @@ Playback
 
 Review
   --export FILE.png                 Save a deterministic frame and exit
+  --diagnostic                      Render the sampled scene as a route map; requires --export
   --benchmark N                    Time CPU rendering and Kitty encoding without a terminal
   --simulate SECONDS|HH:MM:SS       Run the timed route without rendering
   --timeline                       Print camera, weather, landmark and station changes with --simulate
@@ -135,10 +149,10 @@ Review
   --uncached                       Rebuild the sky on every frame
 
 Controls
-  1–6 choose a camera. Tab shows the route, Space pauses, Q exits.
+  1–4 choose a camera. Tab shows the route, Space pauses, Q exits.
   While exploring, 1 looks ahead, 2 right, 3 left, 4 low, 5 high and 6 resets the view.
   Left and Right seek 30s. Up and Down change rate.
-  N starts a new seed, B bookmarks, S exports a PNG.
+  G cycles worlds, N starts a new seed, B bookmarks, S exports a PNG.
   T, W, D and A transfer to train, walking, driving and sailing.
   In exploration modes, J and L steer, I and K adjust throttle, R turns around and F switches route following.
   M toggles ambience, - and + adjust its volume.
@@ -262,9 +276,7 @@ pub fn parse() -> Result<Option<(Options, State)>> {
                 yielding.push(response);
             }
             "--generation" => {
-                if value()?.parse::<u32>()? != GENERATION {
-                    return Err("This moment requires a different world generation version".into());
-                }
+                validate_generation(value()?.parse()?)?;
             }
             "--resolution" => opt.resolution = resolution(&value()?)?,
             "--still" => still = true,
@@ -284,6 +296,7 @@ pub fn parse() -> Result<Option<(Options, State)>> {
             "--skip-graphics-check" => opt.check_graphics = false,
             "--uncached" => opt.cache = false,
             "--export" => opt.export = Some(value()?.into()),
+            "--diagnostic" => opt.diagnostic = true,
             "--benchmark" => opt.benchmark = Some(value()?.parse::<usize>()?.max(1)),
             "--timeline" => opt.timeline = true,
             "--simulate" => {
@@ -446,6 +459,24 @@ pub fn parse() -> Result<Option<(Options, State)>> {
     if opt.timeline && (opt.simulate.is_none() || ride.mode != Mode::Train) {
         return Err("--timeline requires a train simulation".into());
     }
+    if opt.diagnostic && opt.export.is_none() {
+        return Err("--diagnostic requires --export".into());
+    }
     opt.ride = ride;
     Ok(Some((opt, state)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_moments_require_their_original_generation() {
+        assert!(validate_generation(GENERATION).is_ok());
+        for generation in [0, GENERATION - 1, GENERATION + 1] {
+            let error = validate_generation(generation).unwrap_err().to_string();
+            assert!(error.contains(&format!("generation {generation}")));
+            assert!(error.contains(&format!("supports generation {GENERATION}")));
+        }
+    }
 }

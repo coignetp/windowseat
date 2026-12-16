@@ -1,11 +1,141 @@
 use super::{measure, transport, Mode, Region, World, CACHE_LIMIT, REGIONS};
-use crate::world::CHUNK;
+use crate::world::{CHUNK, GENERATION};
 use std::hint::black_box;
 
-// Keep a compact generation-1 reference independent of palettes and camera output.
+#[test]
+fn every_registered_feature_is_emitted_by_production_generation() {
+    use crate::world::FeatureKind;
+
+    let mut emitted = std::collections::BTreeSet::new();
+    for region in REGIONS {
+        let mut world = World::new(1984, region);
+        for chunk in -40..=40 {
+            world.load_local(chunk as f64 * CHUNK);
+            emitted.extend(world.features().map(|feature| feature.kind.name()));
+        }
+    }
+    let missing: Vec<_> = FeatureKind::ALL
+        .iter()
+        .copied()
+        .filter(|kind| !emitted.contains(kind.name()))
+        .map(FeatureKind::name)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "production generation emitted no registered feature kinds: {missing:?}; \
+         generation={GENERATION}, seed=1984. Replay with cargo test --locked \
+         every_registered_feature_is_emitted_by_production_generation"
+    );
+}
+
+#[test]
+fn every_registered_landmark_is_emitted_by_production_generation() {
+    use crate::world::LandmarkKind;
+
+    let mut emitted = std::collections::BTreeSet::new();
+    for region in REGIONS {
+        let world = World::new(1984, region);
+        for number in -128..128 {
+            let from = transport::station(1984, region, number);
+            let to = transport::station(1984, region, number + 1);
+            emitted.extend(world.leg_landmarks(&from, &to).map(|spot| spot.kind.name()));
+        }
+    }
+    let missing: Vec<_> = LandmarkKind::ALL
+        .iter()
+        .copied()
+        .filter(|kind| !emitted.contains(kind.name()))
+        .map(LandmarkKind::name)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "landmark catalog has no generated example for {missing:?}; \
+        generation={GENERATION}, seed=1984. Replay with cargo test --locked \
+        every_registered_landmark_is_emitted_by_production_generation"
+    );
+}
+
+#[test]
+fn geography_varies_by_seed_and_region_but_replays_by_absolute_coordinate() {
+    let xs = [-12_000.0, -3_600.0, 0.0, 4_800.0, 21_600.0, 86_400.0];
+    for region in REGIONS {
+        let profile = |seed| {
+            let map = World::new(seed, region).geography();
+            xs.map(|x| {
+                let section = map.section(x);
+                (
+                    section.shore,
+                    section.opposite - section.shore,
+                    section.grade,
+                )
+            })
+        };
+        let a = profile(1984);
+        let b = profile(42);
+        assert_ne!(a, b, "{region}: seed did not affect route geography");
+        assert_eq!(
+            a,
+            profile(1984),
+            "{region}: absolute samples changed on replay"
+        );
+        assert!(
+            a.windows(2).any(|pair| pair[0] != pair[1]),
+            "{region}: route has no regional variation"
+        );
+    }
+    assert_ne!(
+        profile_for(1984, Region::Alpine, &xs),
+        profile_for(1984, Region::Nordlys, &xs)
+    );
+}
+
+#[test]
+fn long_landmark_progressions_are_region_specific_seeded_and_replayable() {
+    let profile = |seed, region| {
+        let world = World::new(seed, region);
+        let mut landmarks = Vec::new();
+        for number in -32..32 {
+            let from = transport::station(seed, region, number);
+            let to = transport::station(seed, region, number + 1);
+            landmarks.extend(
+                world
+                    .leg_landmarks(&from, &to)
+                    .map(|spot| (spot.x.to_bits(), spot.kind.name(), spot.radius.to_bits())),
+            );
+        }
+        landmarks
+    };
+
+    for region in REGIONS {
+        assert_eq!(profile(1984, region), profile(1984, region));
+        assert_ne!(
+            profile(1984, region),
+            profile(42, region),
+            "{region}: seed did not alter landmark succession"
+        );
+    }
+    assert_ne!(
+        profile(1984, Region::Alpine),
+        profile(1984, Region::Nordlys)
+    );
+}
+
+fn profile_for(seed: u64, region: Region, xs: &[f64; 6]) -> [(f64, f64, f64); 6] {
+    let map = World::new(seed, region).geography();
+    xs.map(|x| {
+        let section = map.section(x);
+        (
+            section.shore,
+            section.opposite - section.shore,
+            section.grade,
+        )
+    })
+}
+
+// Keep a compact generation-2 reference independent of palettes and camera output.
 // Include feature order because it can affect ties in placement and collisions.
 #[test]
-fn generation_one_layout_is_stable() {
+fn generation_two_layout_is_stable() {
     let mut digest = crc32fast::Hasher::new();
     for region in REGIONS {
         let mut world = World::new(1984, region);
@@ -25,7 +155,7 @@ fn generation_one_layout_is_stable() {
             }
         }
     }
-    assert_eq!(digest.finalize(), 3_635_399_912);
+    assert_eq!(digest.finalize(), 2_544_977_157);
 }
 
 #[test]
@@ -34,14 +164,27 @@ fn local_and_full_generation_agree_across_seams_and_seeks() {
         for seed in [0, 1984, u64::MAX] {
             let mut local = World::new(seed, region);
             let mut full = World::new(seed, region);
-            for x in [-CHUNK - 0.01, -CHUNK, 0.0, CHUNK - 0.01, 71.0 * CHUNK, -CHUNK] {
+            for x in [
+                -CHUNK - 0.01,
+                -CHUNK,
+                0.0,
+                CHUNK - 0.01,
+                71.0 * CHUNK,
+                -CHUNK,
+            ] {
                 local.load_local(x);
                 full.load(x);
                 assert_eq!(local.count(), 3);
                 assert_eq!(full.count(), CACHE_LIMIT);
-                let expected: Vec<_> = full.features().filter(|f| (f.x - x).abs() <= CHUNK).collect();
+                let expected: Vec<_> = full
+                    .features()
+                    .filter(|f| (f.x - x).abs() <= CHUNK)
+                    .collect();
                 assert!(!expected.is_empty());
-                assert!(local.nearby_features(x, CHUNK).eq(expected), "{region} {seed} {x}");
+                assert!(
+                    local.nearby_features(x, CHUNK).eq(expected),
+                    "{region} {seed} {x}"
+                );
             }
         }
     }

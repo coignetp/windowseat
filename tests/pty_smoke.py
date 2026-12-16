@@ -128,6 +128,9 @@ sys.exit(code)
         else:
             os.write(master, b" \t")
             read_until(lambda: b"seed 1984" in data)
+            for key, world in [(b"g", b"alpine"), (b"G", b"nordlys"), (b"g", b"komorebi")]:
+                os.write(master, key)
+                read_until(lambda: b"World " + world in data)
             resize(54, 18, 432, 288)
             read_until(lambda: b"s=432,v=243" in data)
             os.write(master, b"b")
@@ -170,9 +173,9 @@ with TemporaryDirectory(dir="target") as folder:
     run(state, graphics=False)
     run(state, graphics=True)
     listing = subprocess.check_output([BINARY, "--state", str(state), "--list-bookmarks"], text=True)
-    assert "1. windowseat train --generation 1 --seed 1984" in listing
+    assert "1. windowseat train --generation 3 --seed 1984" in listing
     resume = subprocess.check_output([BINARY, "--state", str(state), "--resume", "--share"], text=True)
-    assert "windowseat train --generation 1 --seed 1984" in resume
+    assert "windowseat train --generation 3 --seed 1984" in resume
     run(state, interruption=True, seed=None)
     first_seed = json.loads(state.read_text())["ride"]["seed"]
     run(state, interruption=True, seed=None)

@@ -5,20 +5,23 @@ use crate::collision::actor_position;
 use crate::geography::{Elevation, Geography, Point, Section};
 use crate::navigation::Pose;
 use crate::placement::{self, Candidate as PlacementCandidate, Group as PlacementGroup};
-use crate::random::{hash, unit};
-use crate::presets::Region;
+use crate::presets::{Camera, Region};
 use crate::simulation::Ride;
 use crate::sky::Light;
 use crate::transport::{self, Station};
 use crate::weather::{self, Conditions};
-use crate::world::{noise, smooth, Feature, FeatureKind, Landmark, LandmarkKind, World};
+use crate::world::{
+    noise, smooth, CatenaryPole, Feature, FeatureKind, Landmark, LandmarkKind, SceneryKind, World,
+};
 
-pub const BRIDGE_RAIL_HEIGHT: f64 = 1.6;
+pub const BRIDGE_RAIL_HEIGHT: f64 = crate::world::BRIDGE_RAIL_HEIGHT;
 
 pub struct District {
     pub region: Region,
     pub map: Geography,
     pub stops: [f64; 3],
+    pub lamps: Vec<Point>,
+    pub shelters: Vec<Point>,
     pub landmarks: [Landmark; 6],
 }
 
@@ -32,6 +35,31 @@ impl District {
 
     pub fn junction_distance(&self, x: f64, station: f64) -> f64 {
         (x - self.map.nearby_junction(x)).abs().min(station)
+    }
+
+    pub fn water(&self, x: f64) -> f32 {
+        crate::world::water_from_landmarks(self.region, &self.landmarks, x)
+    }
+
+    /// Smooth pools follow the same two trackside lamp anchors placed at each
+    /// station. Returning the strongest pool keeps adjacent stations from
+    /// creating an artificial continuous wash of light.
+    pub fn lamp_pool(&self, point: Point) -> f32 {
+        self.lamps
+            .iter()
+            .map(|lamp| {
+                let along = (point.x - lamp.x).abs() / 22.0;
+                let across = (point.z - lamp.z).abs() / 8.0;
+                (1.0 - smooth((along * along + across * across).sqrt())) as f32
+            })
+            .fold(0.0, f32::max)
+    }
+
+    pub fn sheltered(&self, point: Point) -> bool {
+        (7.0..=15.0).contains(&point.z)
+            && self.shelters.iter().any(|shelter| {
+                (point.x - shelter.x).abs() < 24.0 && (point.z - shelter.z).abs() < 4.0
+            })
     }
 
     fn verge_site(&self, point: Point) -> bool {
@@ -76,7 +104,9 @@ impl District {
         // of cutting long low corridors through it.
         let inland_edge = smooth((point.z - section.inland + 90.0) / 90.0);
         let shoreline_edge = smooth((section.shore - point.z) / 30.0);
-        let track_clearance = smooth((point.z.abs() - 2.5) / 5.0);
+        // Leave the cab a broad shoulder before the new bank rises to full
+        // height. The narrow old fade put the terrain wall beside the driver.
+        let track_clearance = smooth((point.z.abs() - 18.0) / 42.0);
         let station_clearance = if (2.8..=14.0).contains(&point.z) {
             smooth((self.station_distance(point.x) - 66.0) / 22.0)
         } else {
@@ -84,10 +114,24 @@ impl District {
         };
         let foreground = inland_edge * shoreline_edge * track_clearance * station_clearance;
         if foreground > 0.0 {
-            let broad = noise(self.map.key ^ 0x4b1d_36e2, point.x / 600.0 + point.z / 320.0);
-            let folds = noise(self.map.key ^ 0x93a7_c051, point.x / 400.0 - point.z / 210.0);
-            elevation.meters += foreground * (7.0 + broad * 2.0 + folds * 0.7);
-            elevation.rock = elevation.rock.max((foreground * 0.10) as f32);
+            let massif = noise(
+                self.map.key ^ 0x4b1d_36e2,
+                point.x / 360.0 + point.z / 220.0,
+            );
+            let spur = noise(
+                self.map.key ^ 0x93a7_c051,
+                point.x / 190.0 - point.z / 160.0,
+            );
+            let (base, broad_range) = match self.region {
+                Region::Komorebi => (14.0, 12.0),
+                Region::Alpine => (10.0, 5.0),
+                Region::Nordlys => (14.0, 9.0),
+            };
+            let volume = base + (massif - 0.5) * broad_range + (spur - 0.5) * 4.0;
+            elevation.meters += foreground * volume;
+            elevation.rock = elevation
+                .rock
+                .max((foreground * (0.10 + (spur - 0.5).abs() * 0.12)) as f32);
         }
         if (section.shore - 9.0..section.shore + 18.0).contains(&point.z) {
             let station = self.station_distance(point.x);
@@ -117,7 +161,10 @@ pub enum Object {
     Verge(u64),
     Buoy(bool),
     Ferry(i32, u64),
-    BridgePost { next: Point, top: f64 },
+    BridgePost {
+        next: Point,
+        top: f64,
+    },
     WaterBridge {
         next: Point,
         deck: f64,
@@ -133,6 +180,9 @@ pub struct Placed {
 }
 
 pub struct Scene {
+    pub seed: u64,
+    pub seconds: f64,
+    pub mode: crate::presets::Mode,
     pub pose: Pose,
     pub weather: Conditions,
     pub light: Light,
@@ -141,6 +191,8 @@ pub struct Scene {
     pub objects: Vec<Placed>,
     pub origin: f64,
     pub passing_train: Option<f64>,
+    pub catenary_poles: Vec<CatenaryPole>,
+    pub director: (Camera, Option<(Camera, f32)>),
 }
 
 impl Scene {
@@ -157,21 +209,53 @@ impl Scene {
             region: world.region,
             map,
             stops: std::array::from_fn(|i| stations[i].x),
+            lamps: stations
+                .iter()
+                .flat_map(|station| [-33.0, 44.0].map(|offset| Point {
+                    x: station.x + offset,
+                    z: 11.2,
+                }))
+                .collect(),
+            shelters: stations
+                .iter()
+                .map(|station| {
+                    let design = station.number.rem_euclid(3) as usize;
+                    Point {
+                        x: station.x + [17.0, 21.0, 19.0][design],
+                        z: 12.6,
+                    }
+                })
+                .collect(),
             landmarks: world.landmarks(pose.point.x),
         };
+        let catenary_poles = world.catenary_poles(pose.point.x);
+        let mut director_ride = ride.clone();
+        director_ride.camera = Camera::Director;
+        let director = crate::director::composition(&director_ride, world);
 
-        let animation_at = |id, anchor| {
-            AnimationContext::new(seconds, id, map.key, anchor, weather)
-        };
+        let animation_at =
+            |id, anchor| AnimationContext::new(seconds, id, map.key, anchor, weather);
         let mut objects = Vec::with_capacity(1024);
         let mut place = |point: Point, object| {
             let section = map.section(point.x);
             let altitude = match object {
-                Object::Ferry(_, _) | Object::Buoy(_) | Object::WaterBridge { .. }
-                | Object::Feature(Feature { kind: FeatureKind::Boat, .. }, _) => 0.0,
+                Object::Ferry(_, _)
+                | Object::Buoy(_)
+                | Object::WaterBridge { .. }
+                | Object::Feature(
+                    Feature {
+                        kind: FeatureKind::Boat,
+                        ..
+                    },
+                    _,
+                ) => 0.0,
                 _ => district.elevation(point, section).meters,
             };
-            objects.push(Placed { point, altitude, object });
+            objects.push(Placed {
+                point,
+                altitude,
+                object,
+            });
         };
         for feature in world
             .features()
@@ -197,54 +281,19 @@ impl Scene {
             place(point, Object::Feature(*feature, gait));
         }
 
-        // Camera-independent roadside decoration. These candidates use a separate
-        // key space from world features, so adding them does not perturb layout.
-        let decoration_cell = (pose.point.x / 42.0).floor() as i64;
-        for cell in decoration_cell - 40..=decoration_cell + 40 {
-            let key = hash(map.key ^ cell as u64 ^ 0x62d4_8a91_0f37_b5c1);
-            let x = cell as f64 * 42.0 + f64::from(unit(key ^ 17)) * 30.0;
-            let section = map.section(x);
-            let station_clear = district.station_distance(x) > 72.0;
-            let junction_clear = (x - map.nearby_junction(x)).abs() > 13.0;
-            if station_clear && junction_clear && unit(key ^ 23) > 0.18 {
-                let band = (section.path - section.road - 20.0).max(0.0);
-                let z = section.road + 10.0 + f64::from(unit(key ^ 31)) * band;
-                let point = Point { x, z };
-                if district.land_support(point, 1.8, 1.5) {
-                    place(
-                        point,
-                        Object::Feature(
-                            Feature {
-                                x,
-                                z,
-                                key,
-                                kind: FeatureKind::Tree,
-                            },
-                            None,
-                        ),
-                    );
-                }
-            }
-
-            if station_clear && junction_clear && unit(key ^ 43) > 0.42 {
-                let x = x + 12.0;
-                let section = map.section(x);
-                let z = section.road - 12.0;
-                let point = Point { x, z };
-                if district.land_support(point, 0.45, 0.7) {
-                    place(
-                        point,
-                        Object::Feature(
-                            Feature {
-                                x,
-                                z,
-                                key: hash(key ^ 47),
-                                kind: FeatureKind::Grass,
-                            },
-                            None,
-                        ),
-                    );
-                }
+        for feature in world.vegetation_patches(
+            pose.point.x,
+            &district.landmarks,
+            &stations,
+        ) {
+            let point = Point { x: feature.x, z: feature.z };
+            let supported = match feature.kind {
+                FeatureKind::Tree => district.land_support(point, 1.8, 1.5),
+                FeatureKind::Grass => district.land_support(point, 0.45, 0.7),
+                _ => false,
+            };
+            if supported {
+                place(point, Object::Feature(feature, None));
             }
         }
 
@@ -255,140 +304,65 @@ impl Scene {
         }) {
             let at = transport::train_time_at(world.seed, world.region, bridge.x);
             passing_train = Some(bridge.x - (ride.train_time() - at) * 28.0);
-            let start = bridge.x - bridge.radius;
-            let bays = (bridge.radius * 2.0 / 5.0).ceil() as i32;
-            for side in [-2.4, 2.4] {
-                for bay in 0..bays {
-                    let x = start + f64::from(bay) * 5.0;
-                    let next = Point { x: (x + 5.0).min(bridge.x + bridge.radius), z: side };
-                    let top = map.elevation(next) + BRIDGE_RAIL_HEIGHT;
-                    place(Point { x, z: side }, Object::BridgePost { next, top });
-                }
-            }
+        }
 
-            // A scenic crossing joins the banks at the same world-anchored
-            // bridge sites. Short depth-sorted spans keep it visible from each
-            // camera and let the terrain naturally occlude its supports.
-            let section = map.section(bridge.x);
-            let start = section.shore + 2.0;
-            let end = section.opposite - 2.0;
-            let near_bank = Point { x: bridge.x, z: section.shore - 1.0 };
-            let far_bank = Point { x: bridge.x, z: section.opposite + 1.0 };
-            let deck = district
-                .elevation(near_bank, map.section(near_bank.x))
-                .meters
-                .max(district.elevation(far_bank, map.section(far_bank.x)).meters)
-                + 5.5;
-            let arch = 8.0 + (end - start) * 0.008;
-            let bays = ((end - start) / 18.0).ceil() as i32;
-            for bay in 0..bays {
-                let z = start + f64::from(bay) * 18.0;
-                let next_z = (z + 18.0).min(end);
-                place(
-                    Point { x: bridge.x, z },
-                    Object::WaterBridge {
-                        next: Point { x: bridge.x, z: next_z },
+        for scenery in world.scenery(pose.point) {
+            let object = match scenery.kind {
+                SceneryKind::Station(number) => stations
+                    .iter()
+                    .position(|station| station.number == number)
+                    .map(|index| {
+                        let station = &stations[index];
+                        let anchor = Point { x: station.x, z: 0.0 };
+                        let context = animation_at(station.number as u64, anchor);
+                        for (point, attachment) in animation::station_attachments(&context) {
+                            place(point, Object::Attachment(attachment));
+                        }
+                        Object::Station(index)
+                    }),
+                SceneryKind::Shelter(design) => Some(Object::Shelter(design)),
+                SceneryKind::Lamp => Some(Object::Lamp),
+                SceneryKind::Verge(id) => {
+                    (district.verge_site(scenery.point)
+                        && district.land_support(scenery.point, 0.5, 0.4))
+                    .then_some(Object::Verge(id))
+                }
+                SceneryKind::Buoy(red) => Some(Object::Buoy(red)),
+                SceneryKind::BridgePost { next, top } => {
+                    Some(Object::BridgePost { next, top })
+                }
+                SceneryKind::WaterBridge {
+                    bridge_x,
+                    next,
+                    arch,
+                    pier,
+                } => {
+                    let section = map.section(bridge_x);
+                    let near_bank = Point {
+                        x: bridge_x,
+                        z: section.shore - 1.0,
+                    };
+                    let far_bank = Point {
+                        x: bridge_x,
+                        z: section.opposite + 1.0,
+                    };
+                    let deck = district
+                        .elevation(near_bank, map.section(near_bank.x))
+                        .meters
+                        .max(district.elevation(far_bank, map.section(far_bank.x)).meters)
+                        + 5.5;
+                    Some(Object::WaterBridge {
+                        next,
                         deck,
                         arch,
-                        pier: bay % 4 == 0,
-                    },
-                );
-            }
-        }
-
-        for (index, station) in stations.iter().enumerate() {
-            let design = station.number.rem_euclid(3) as usize;
-            let anchor = Point { x: station.x, z: 0.0 };
-            let context = animation_at(station.number as u64, anchor);
-            for (point, attachment) in animation::station_attachments(&context) {
-                place(point, Object::Attachment(attachment));
-            }
-            place(
-                Point {
-                    x: station.x + 48.0,
-                    z: 7.2,
-                },
-                Object::Station(index),
-            );
-            place(
-                Point {
-                    x: station.x + [17.0, 21.0, 19.0][design],
-                    z: 12.6,
-                },
-                Object::Shelter(design),
-            );
-            place(
-                Point {
-                    x: station.x - 33.0,
-                    z: 11.2,
-                },
-                Object::Lamp,
-            );
-            place(
-                Point {
-                    x: station.x + 44.0,
-                    z: 11.2,
-                },
-                Object::Lamp,
-            );
-        }
-        let first = (pose.point.x / 34.0).floor() as i64;
-        for i in first - 23..=first + 23 {
-            let key = hash(map.key ^ i as u64 ^ 0x9be2);
-            let x = i as f64 * 34.0 + f64::from(unit(key)) * 8.0;
-            let section = map.section(x);
-            if (x - map.nearby_junction(x)).abs() < 7.0 {
-                continue;
-            }
-            let road_edge = if i % 2 == 0 {
-                section.road + 6.2
-            } else {
-                section.road - 6.2
+                        pier,
+                    })
+                }
             };
-            if i % 3 == 0 {
-                place(Point { x, z: road_edge }, Object::Lamp);
-            }
-            for (point, variation) in [
-                (Point { x: x + 2.0, z: section.path - 2.6 }, key),
-                (Point { x: x + 14.0, z: section.road + 10.5 }, key ^ 18),
-            ] {
-                if district.verge_site(point) && district.land_support(point, 0.5, 0.4) {
-                    place(point, Object::Verge(variation));
-                }
+            if let Some(object) = object {
+                place(scenery.point, object);
             }
         }
-        let col = (pose.point.x / 12.0).floor() as i64;
-        let row = (pose.point.z / 10.0).floor() as i64;
-        for i in col - 11..=col + 11 {
-            for j in row - 11..=row + 11 {
-                let key = hash(map.key ^ (i as u64).wrapping_mul(0x9e3779b97f4a7c15) ^ j as u64);
-                if key % 6 != 0 {
-                    continue;
-                }
-                let x = i as f64 * 12.0 + f64::from(unit(key)) * 11.0;
-                let z = j as f64 * 10.0 + f64::from(unit(key ^ 807)) * 9.0;
-                let point = Point { x, z };
-                if district.verge_site(point) && district.land_support(point, 0.5, 0.4) {
-                    place(point, Object::Verge(key));
-                }
-            }
-        }
-        let first = (pose.point.x / 438.0).round() as i64;
-        for i in first - 3..=first + 3 {
-            let x = map.junction(i);
-            let section = map.section(x);
-            place(
-                Point {
-                    x,
-                    z: section.path + 3.4,
-                },
-                Object::Lamp,
-            );
-            for (dx, z) in [(-7.0, section.shore + 24.0), (7.0, section.shore + 24.0)] {
-                place(Point { x: x + dx, z }, Object::Buoy(dx < 0.0));
-            }
-        }
-
         let origin = transport::journey(world.seed, world.region, 0.0).x;
         if world.region == Region::Komorebi && (pose.point.x - origin).abs() < 3100.0 {
             // The two opening boats follow the channel in world space.
@@ -396,7 +370,10 @@ impl Scene {
                 (108.0, 0.52, 1, world.seed),
                 (-144.0, 0.18, -1, world.seed ^ 81),
             ] {
-                let anchor = Point { x: origin + offset, z: 0.0 };
+                let anchor = Point {
+                    x: origin + offset,
+                    z: 0.0,
+                };
                 let ferry = animation::ferry(&animation_at(key, anchor), direction);
                 let x = ferry.x;
                 let bank = map.section(x);
@@ -417,13 +394,17 @@ impl Scene {
                 _ => None,
             })
             .collect();
-        let accepted: std::collections::HashSet<_> =
-            placement::resolve_spacing(&candidates).into_iter().collect();
+        let accepted: std::collections::HashSet<_> = placement::resolve_spacing(&candidates)
+            .into_iter()
+            .collect();
         objects.retain(|placed| match placed.object {
             Object::Verge(id) => accepted.contains(&(PlacementGroup::Verge, id)),
             _ => true,
         });
         Self {
+            seed: world.seed,
+            seconds,
+            mode: ride.mode,
             pose,
             weather,
             light,
@@ -432,6 +413,8 @@ impl Scene {
             objects,
             origin,
             passing_train,
+            catenary_poles,
+            director,
         }
     }
 }
@@ -450,6 +433,8 @@ mod tests {
             region: world.region,
             map,
             stops: [0.0; 3],
+            lamps: Vec::new(),
+            shelters: Vec::new(),
             landmarks: world.landmarks(x),
         };
         assert!(district.land_support(Point { x, z: 0.0 }, 2.5, 0.5));
@@ -458,45 +443,72 @@ mod tests {
 
     #[test]
     fn foreground_relief_raises_the_bank_while_preserving_route_anchors() {
-        let map = Geography::new(1984, Region::Komorebi);
-        let world = World::new(1984, Region::Komorebi);
-        let x = 768.0;
-        let section = map.section(x);
-        let district = District {
-            region: world.region,
-            map,
-            stops: [0.0; 3],
-            landmarks: world.landmarks(x),
-        };
-        for z in [0.0, section.shore] {
-            let point = Point { x, z };
-            assert_eq!(
-                district.elevation(point, section).meters,
-                section.elevation(map, point).meters,
-                "route and shoreline anchors stay connected at z={z}"
+        for region in [Region::Komorebi, Region::Alpine, Region::Nordlys] {
+            let map = Geography::new(1984, region);
+            let world = World::new(1984, region);
+            let x = 768.0;
+            let section = map.section(x);
+            let district = District {
+                region,
+                map,
+                stops: [0.0; 3],
+                lamps: Vec::new(),
+                shelters: Vec::new(),
+                landmarks: world.landmarks(x),
+            };
+            for z in [0.0, section.shore] {
+                let point = Point { x, z };
+                assert_eq!(
+                    district.elevation(point, section).meters,
+                    section.elevation(map, point).meters,
+                    "{region}: route and shoreline anchors stay connected at z={z}"
+                );
+            }
+            let shoulder = Point { x, z: 20.0 };
+            let shoulder_relief =
+                district.elevation(shoulder, map.section(x)).meters - map.elevation(shoulder);
+            assert!(
+                shoulder_relief <= 1.0,
+                "{region}: driver-side shoulder rose {shoulder_relief:.3} m beside the rail"
+            );
+            let mut relief = Vec::new();
+            for dx in 0..20 {
+                let profile: Vec<_> = (0..30)
+                    .map(|step| {
+                        let point = Point {
+                            x: x + f64::from(dx) * 17.0,
+                            z: section.road + 32.0 + f64::from(step) * 2.0,
+                        };
+                        let section = map.section(point.x);
+                        let base = section.elevation(map, point).meters;
+                        district.elevation(point, section).meters - base
+                    })
+                    .collect();
+                let steepest_step = profile
+                    .windows(2)
+                    .map(|pair| (pair[1] - pair[0]).abs())
+                    .fold(0.0, f64::max);
+                assert!(
+                    steepest_step < 2.0,
+                    "{region}: raised bank step is {steepest_step:.3} m"
+                );
+                relief.extend(profile);
+            }
+            let highest = relief.iter().copied().fold(0.0, f64::max);
+            let (minimum, maximum) = match region {
+                Region::Komorebi => (12.0, 22.0),
+                Region::Alpine => (7.0, 15.0),
+                Region::Nordlys => (9.0, 21.0),
+            };
+            assert!(
+                highest > minimum,
+                "{region}: near terrain should have visible rolling relief, measured {highest:.3} m"
+            );
+            assert!(
+                highest <= maximum,
+                "{region}: foreground elevation must stay bounded"
             );
         }
-        let mut relief = Vec::new();
-        for dx in 0..20 {
-            let profile: Vec<_> = (0..30)
-                .map(|step| {
-                    let point = Point {
-                        x: x + f64::from(dx) * 17.0,
-                        z: section.road + 32.0 + f64::from(step) * 2.0,
-                    };
-                    let section = map.section(point.x);
-                    let base = section.elevation(map, point).meters;
-                    district.elevation(point, section).meters - base
-                })
-                .collect();
-            assert!(
-                profile.windows(2).all(|pair| (pair[1] - pair[0]).abs() < 1.6),
-                "the raised bank should not form abrupt steps");
-            relief.extend(profile);
-        }
-        let highest = relief.iter().copied().fold(0.0, f64::max);
-        assert!(highest > 5.0, "near terrain should rise as a broad bank");
-        assert!(highest <= 10.0, "foreground elevation must stay bounded");
     }
 
     #[test]
@@ -531,9 +543,12 @@ mod tests {
                     .objects
                     .iter()
                     .filter_map(|placed| match placed.object {
-                    Object::WaterBridge { next, deck, arch, pier } => {
-                            Some((placed.point, next, deck, arch, pier))
-                        }
+                        Object::WaterBridge {
+                            next,
+                            deck,
+                            arch,
+                            pier,
+                        } => Some((placed.point, next, deck, arch, pier)),
                         _ => None,
                     })
                     .collect();
@@ -550,7 +565,10 @@ mod tests {
                 found = true;
                 break;
             }
-            assert!(found, "{region} should show scenic water bridges on its route");
+            assert!(
+                found,
+                "{region} should show scenic water bridges on its route"
+            );
         }
     }
 
@@ -576,9 +594,19 @@ mod tests {
                         && (placed.point.x - station.x).abs() < 30.0
                 })
                 .expect("every station keeps its shelter");
-            assert!(
-                (shelter.point.x - (station.x + [17.0, 21.0, 19.0][design])).abs() < 1e-8
-            );
+            assert!((shelter.point.x - (station.x + [17.0, 21.0, 19.0][design])).abs() < 1e-8);
+        }
+    }
+
+    #[test]
+    fn station_light_pools_follow_the_lamps_and_leave_gaps_between_them() {
+        let mut world = World::new(1984, Region::Komorebi);
+        let scene = Scene::sample(&mut world, &Ride::default());
+        for stop in scene.district.stops {
+            assert!(scene.district.lamp_pool(Point { x: stop - 33.0, z: 11.2 }) > 0.99);
+            assert!(scene.district.lamp_pool(Point { x: stop + 44.0, z: 11.2 }) > 0.99);
+            assert_eq!(scene.district.lamp_pool(Point { x: stop + 5.5, z: 11.2 }), 0.0);
+            assert_eq!(scene.district.lamp_pool(Point { x: stop + 100.0, z: 11.2 }), 0.0);
         }
     }
 
@@ -589,8 +617,16 @@ mod tests {
         for placed in &scene.objects {
             let waterborne = matches!(
                 placed.object,
-                Object::Ferry(_, _) | Object::Buoy(_) | Object::WaterBridge { .. }
-                    | Object::Feature(Feature { kind: FeatureKind::Boat, .. }, _)
+                Object::Ferry(_, _)
+                    | Object::Buoy(_)
+                    | Object::WaterBridge { .. }
+                    | Object::Feature(
+                        Feature {
+                            kind: FeatureKind::Boat,
+                            ..
+                        },
+                        _
+                    )
             );
             let expected = if waterborne {
                 0.0
@@ -649,6 +685,9 @@ mod tests {
             }
         }
         assert!(tree_count > 20, "foreground tree candidates are too sparse");
-        assert!(grass_count > 5, "foreground grass candidates are too sparse");
+        assert!(
+            grass_count > 5,
+            "foreground grass candidates are too sparse"
+        );
     }
 }

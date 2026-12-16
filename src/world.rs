@@ -1,12 +1,13 @@
-use crate::geography::Geography;
-use crate::random::{hash, unit};
-use crate::presets::Region;
+use crate::geography::{Geography, Point};
 use crate::placement::{self, Candidate as PlacementCandidate, Group as PlacementGroup};
+use crate::presets::Region;
+use crate::random::{hash, unit};
 use crate::transport;
 use std::collections::{hash_map::RandomState, BTreeMap};
 use std::hash::BuildHasher;
 
-pub const GENERATION: u32 = 1;
+pub const GENERATION: u32 = 3;
+pub const BRIDGE_RAIL_HEIGHT: f64 = 1.6;
 pub(crate) const CHUNK: f64 = 768.0;
 const CACHE_RADIUS: i64 = 4;
 pub const CACHE_LIMIT: usize = (CACHE_RADIUS * 2 + 1) as usize;
@@ -15,22 +16,58 @@ pub fn fresh_seed() -> u64 {
     RandomState::new().hash_one(())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LandmarkKind {
-    Village,
-    Bridge,
-    Lake,
-    Woods,
-    Fields,
-    City,
-    Canyon,
+macro_rules! define_kinds {
+    ($name:ident { $($variant:ident => $label:literal),+ $(,)? }) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum $name { $($variant),+ }
+
+        impl $name {
+            #[cfg(test)]
+            pub const ALL: &[Self] = &[$(Self::$variant),+];
+
+            #[cfg(test)]
+            pub const fn name(self) -> &'static str {
+                match self { $(Self::$variant => $label),+ }
+            }
+        }
+    };
 }
+
+define_kinds!(LandmarkKind {
+    Village => "village",
+    Bridge => "bridge",
+    Lake => "lake",
+    Woods => "woods",
+    Fields => "fields",
+    City => "city",
+    Canyon => "canyon",
+});
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Landmark {
     pub x: f64,
     pub radius: f64,
     pub kind: LandmarkKind,
+}
+
+pub fn water_from_landmarks(region: Region, landmarks: &[Landmark], x: f64) -> f32 {
+    let base = match region {
+        Region::Komorebi | Region::Nordlys => 1.0,
+        Region::Alpine => 0.85,
+    };
+    let mut wet = base;
+    for spot in landmarks {
+        let influence = 1.0 - smooth((x - spot.x).abs() / (spot.radius + 580.0));
+        match spot.kind {
+            LandmarkKind::Lake | LandmarkKind::Bridge => wet += (1.0 - wet) * influence,
+            LandmarkKind::Woods
+            | LandmarkKind::Fields
+            | LandmarkKind::City
+            | LandmarkKind::Canyon => wet *= 1.0 - influence * 0.96,
+            LandmarkKind::Village => {}
+        }
+    }
+    wet as f32
 }
 
 pub fn smooth(t: f64) -> f64 {
@@ -45,16 +82,15 @@ pub fn noise(seed: u64, x: f64) -> f64 {
     a + (b - a) * smooth(x.fract().rem_euclid(1.0))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FeatureKind {
-    Tree,
-    House,
-    Tower,
-    Boat,
-    Person,
-    Car,
-    Grass,
-}
+define_kinds!(FeatureKind {
+    Tree => "tree",
+    House => "house",
+    Tower => "tower",
+    Boat => "boat",
+    Person => "person",
+    Car => "car",
+    Grass => "grass",
+});
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Feature {
@@ -62,6 +98,36 @@ pub struct Feature {
     pub z: f64,
     pub key: u64,
     pub kind: FeatureKind,
+}
+
+/// A persistent, world-anchored object selected from the seeded world.
+/// Renderer-specific shape and animation state are added when sampling a scene.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scenery {
+    pub point: Point,
+    pub kind: SceneryKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SceneryKind {
+    Station(i64),
+    Shelter(usize),
+    Lamp,
+    Verge(u64),
+    Buoy(bool),
+    BridgePost { next: Point, top: f64 },
+    WaterBridge {
+        bridge_x: f64,
+        next: Point,
+        arch: f64,
+        pier: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CatenaryPole {
+    pub point: Point,
+    pub key: u64,
 }
 
 struct Chunk {
@@ -112,7 +178,7 @@ impl World {
             let options = match self.region {
                 Region::Komorebi => [
                     [
-                        LandmarkKind::Village,
+                        LandmarkKind::City,
                         LandmarkKind::Fields,
                         LandmarkKind::Woods,
                         LandmarkKind::Fields,
@@ -133,7 +199,7 @@ impl World {
                         LandmarkKind::Woods,
                     ],
                 ],
-                Region::Alpine | Region::Nordlys => [
+                Region::Alpine => [
                     [
                         LandmarkKind::Village,
                         LandmarkKind::Lake,
@@ -144,7 +210,7 @@ impl World {
                     [
                         LandmarkKind::Bridge,
                         LandmarkKind::Lake,
-                        LandmarkKind::Bridge,
+                        LandmarkKind::Canyon,
                         LandmarkKind::Woods,
                         LandmarkKind::Bridge,
                     ],
@@ -154,6 +220,29 @@ impl World {
                         LandmarkKind::Village,
                         LandmarkKind::Lake,
                         LandmarkKind::Woods,
+                    ],
+                ],
+                Region::Nordlys => [
+                    [
+                        LandmarkKind::City,
+                        LandmarkKind::Woods,
+                        LandmarkKind::Lake,
+                        LandmarkKind::Woods,
+                        LandmarkKind::Village,
+                    ],
+                    [
+                        LandmarkKind::Lake,
+                        LandmarkKind::Bridge,
+                        LandmarkKind::Canyon,
+                        LandmarkKind::Woods,
+                        LandmarkKind::Bridge,
+                    ],
+                    [
+                        LandmarkKind::Woods,
+                        LandmarkKind::Village,
+                        LandmarkKind::Lake,
+                        LandmarkKind::Bridge,
+                        LandmarkKind::Canyon,
                     ],
                 ],
             };
@@ -183,23 +272,233 @@ impl World {
     }
 
     pub fn water(&self, x: f64) -> f32 {
-        let base = match self.region {
-            Region::Komorebi | Region::Nordlys => 1.0,
-            Region::Alpine => 0.85,
-        };
-        let mut wet = base;
-        for spot in self.landmarks(x) {
-            let influence = 1.0 - smooth((x - spot.x).abs() / (spot.radius + 580.0));
-            match spot.kind {
-                LandmarkKind::Lake | LandmarkKind::Bridge => wet += (1.0 - wet) * influence,
-                LandmarkKind::Woods
-                | LandmarkKind::Fields
-                | LandmarkKind::City
-                | LandmarkKind::Canyon => wet *= 1.0 - influence * 0.96,
-                _ => {}
+        water_from_landmarks(self.region, &self.landmarks(x), x)
+    }
+
+    /// Generate fixed station, roadside, and junction props around a sampled
+    /// position. Their coordinates and identities depend only on the world.
+    pub fn scenery(&self, position: Point) -> Vec<Scenery> {
+        let map = self.geography();
+        let stations = transport::around(self.seed, self.region, position.x);
+        let mut objects = Vec::new();
+        for station in &stations {
+            let design = station.number.rem_euclid(3) as usize;
+            objects.push(Scenery {
+                point: Point { x: station.x + 48.0, z: 7.2 },
+                kind: SceneryKind::Station(station.number),
+            });
+            objects.push(Scenery {
+                point: Point {
+                    x: station.x + [17.0, 21.0, 19.0][design],
+                    z: 12.6,
+                },
+                kind: SceneryKind::Shelter(design),
+            });
+            for x in [station.x - 33.0, station.x + 44.0] {
+                objects.push(Scenery {
+                    point: Point { x, z: 11.2 },
+                    kind: SceneryKind::Lamp,
+                });
             }
         }
-        wet as f32
+
+        let first = (position.x / 34.0).floor() as i64;
+        for i in first - 23..=first + 23 {
+            let key = hash(map.key ^ i as u64 ^ 0x9be2);
+            let x = i as f64 * 34.0 + f64::from(unit(key)) * 8.0;
+            let section = map.section(x);
+            if (x - map.nearby_junction(x)).abs() < 7.0 {
+                continue;
+            }
+            let road_edge = if i % 2 == 0 {
+                section.road + 6.2
+            } else {
+                section.road - 6.2
+            };
+            if i % 3 == 0 {
+                objects.push(Scenery {
+                    point: Point { x, z: road_edge },
+                    kind: SceneryKind::Lamp,
+                });
+            }
+            objects.extend([
+                Scenery {
+                    point: Point { x: x + 2.0, z: section.path - 2.6 },
+                    kind: SceneryKind::Verge(key),
+                },
+                Scenery {
+                    point: Point { x: x + 14.0, z: section.road + 10.5 },
+                    kind: SceneryKind::Verge(key ^ 18),
+                },
+            ]);
+        }
+
+        let col = (position.x / 12.0).floor() as i64;
+        let row = (position.z / 10.0).floor() as i64;
+        for i in col - 11..=col + 11 {
+            for j in row - 11..=row + 11 {
+                let key = hash(map.key ^ (i as u64).wrapping_mul(0x9e3779b97f4a7c15) ^ j as u64);
+                if key % 6 == 0 {
+                    objects.push(Scenery {
+                        point: Point {
+                            x: i as f64 * 12.0 + f64::from(unit(key)) * 11.0,
+                            z: j as f64 * 10.0 + f64::from(unit(key ^ 807)) * 9.0,
+                        },
+                        kind: SceneryKind::Verge(key),
+                    });
+                }
+            }
+        }
+
+        let first = (position.x / 438.0).round() as i64;
+        for i in first - 3..=first + 3 {
+            let x = map.junction(i);
+            let section = map.section(x);
+            objects.push(Scenery {
+                point: Point { x, z: section.path + 3.4 },
+                kind: SceneryKind::Lamp,
+            });
+            for (dx, z) in [(-7.0, section.shore + 24.0), (7.0, section.shore + 24.0)] {
+                objects.push(Scenery {
+                    point: Point { x: x + dx, z },
+                    kind: SceneryKind::Buoy(dx < 0.0),
+                });
+            }
+        }
+
+        let mut bridge_objects = Vec::new();
+        for bridge in self.landmarks(position.x).into_iter().filter(|spot| {
+            spot.kind == LandmarkKind::Bridge
+                && (spot.x - position.x).abs() < spot.radius + 2200.0
+        }) {
+            let start = bridge.x - bridge.radius;
+            let bays = (bridge.radius * 2.0 / 5.0).ceil() as i32;
+            for side in [-2.4, 2.4] {
+                for bay in 0..bays {
+                    let x = start + f64::from(bay) * 5.0;
+                    let next = Point {
+                        x: (x + 5.0).min(bridge.x + bridge.radius),
+                        z: side,
+                    };
+                    bridge_objects.push(Scenery {
+                        point: Point { x, z: side },
+                        kind: SceneryKind::BridgePost {
+                            top: map.elevation(next) + BRIDGE_RAIL_HEIGHT,
+                            next,
+                        },
+                    });
+                }
+            }
+
+            let section = map.section(bridge.x);
+            let start = section.shore + 2.0;
+            let end = section.opposite - 2.0;
+            let arch = 8.0 + (end - start) * 0.008;
+            let bays = ((end - start) / 18.0).ceil() as i32;
+            for bay in 0..bays {
+                let z = start + f64::from(bay) * 18.0;
+                let next_z = (z + 18.0).min(end);
+                bridge_objects.push(Scenery {
+                    point: Point { x: bridge.x, z },
+                    kind: SceneryKind::WaterBridge {
+                        bridge_x: bridge.x,
+                        next: Point {
+                            x: bridge.x,
+                            z: next_z,
+                        },
+                        arch,
+                        pier: bay % 4 == 0,
+                    },
+                });
+            }
+        }
+        bridge_objects.extend(objects);
+        bridge_objects
+    }
+
+    /// Generate fixed vegetation clusters by absolute world cell. The scene
+    /// applies terrain-footprint support before including each candidate.
+    pub fn vegetation_patches(
+        &self,
+        x: f64,
+        landmarks: &[Landmark],
+        stations: &[transport::Station],
+    ) -> Vec<Feature> {
+        let map = self.geography();
+        let mut features = Vec::new();
+        let patch = (x / 126.0).floor() as i64;
+        for cell in patch - 15..=patch + 15 {
+            let key = hash(map.key ^ cell as u64 ^ 0x62d4_8a91_0f37_b5c1);
+            let center_x = cell as f64 * 126.0 + f64::from(unit(key ^ 17)) * 82.0;
+            let section = map.section(center_x);
+            let wooded = landmarks.iter().any(|spot| {
+                spot.kind == LandmarkKind::Woods && (spot.x - center_x).abs() < spot.radius * 0.88
+            });
+            let station_clear = stations
+                .iter()
+                .all(|station| (station.x - center_x).abs() > 82.0);
+            let junction_clear = (center_x - map.nearby_junction(center_x)).abs() > 18.0;
+            let site_clear = station_clear && junction_clear;
+
+            let grove_chance = if wooded { 0.91 } else { 0.72 };
+            if site_clear && unit(key ^ 23) < grove_chance {
+                let tree_count = (if wooded { 5 } else { 3 }) + (unit(key ^ 29) * 3.0) as usize;
+                let band = (section.path - section.road - 20.0).max(0.0);
+                let center_z = section.road + 10.0 + f64::from(unit(key ^ 31)) * band;
+                for member in 0..tree_count {
+                    let member_key = hash(key ^ 0x7d94_0397 ^ member as u64);
+                    let member_x = center_x + (f64::from(unit(member_key ^ 5)) - 0.5) * 42.0;
+                    let member_section = map.section(member_x);
+                    let band = (member_section.path - member_section.road - 20.0).max(0.0);
+                    let z = (center_z + (f64::from(unit(member_key ^ 11)) - 0.5) * 18.0)
+                        .clamp(member_section.road + 10.0, member_section.road + 10.0 + band);
+                    features.push(Feature {
+                        x: member_x,
+                        z,
+                        key: member_key,
+                        kind: FeatureKind::Tree,
+                    });
+                }
+            }
+
+            if site_clear && unit(key ^ 43) > 0.29 {
+                let grass_count = 2 + (unit(key ^ 47) * 4.0) as usize;
+                for member in 0..grass_count {
+                    let member_key = hash(key ^ 0x19a6_7c43 ^ member as u64);
+                    let member_x = center_x + 14.0 + (f64::from(unit(member_key ^ 7)) - 0.5) * 18.0;
+                    let section = map.section(member_x);
+                    let z = section.road - 10.0 - f64::from(unit(member_key ^ 13)) * 5.0;
+                    features.push(Feature {
+                        x: member_x,
+                        z,
+                        key: member_key,
+                        kind: FeatureKind::Grass,
+                    });
+                }
+            }
+        }
+        features
+    }
+
+    /// World-space catenary anchors; rendering chooses their screen-space shape.
+    pub fn catenary_poles(&self, x: f64) -> Vec<CatenaryPole> {
+        let first = ((x - 410.0) / 153.0).floor() as i64;
+        (0..8)
+            .map(|offset| {
+                let index = first + offset;
+                let key = self.key() ^ index as u64;
+                let along = index as f64 * 153.0 + 125.0 + f64::from(unit(key)) * 15.0;
+                CatenaryPole {
+                    point: Point {
+                        x: along,
+                        // Keep the wireside poles beside the railway on the
+                        // viewer-facing bank, rather than back by the road.
+                        z: -12.0,
+                    },
+                    key,
+                }
+            })
+            .collect()
     }
 
     fn chunk(&self, index: i64) -> Chunk {
@@ -225,14 +524,20 @@ impl World {
             };
             let settled = near(LandmarkKind::Village)
                 || stations.iter().any(|station| (station.x - x).abs() < 530.0);
-            let city = near(LandmarkKind::City);
+            // Keep towers reachable even before a world-specific city landmark
+            // progression is selected. This rare keyed site is stable on replay.
+            let city = near(LandmarkKind::City) || chance > 0.995;
             let wet = self.water(x) > 0.7;
             let kind = if city {
-                match chance {
-                    t if t < 0.58 => FeatureKind::Tower,
-                    t if t < 0.68 => FeatureKind::Car,
-                    t if t < 0.80 => FeatureKind::Person,
-                    _ => FeatureKind::House,
+                if chance > 0.995 {
+                    FeatureKind::Tower
+                } else {
+                    match chance {
+                        t if t < 0.58 => FeatureKind::Tower,
+                        t if t < 0.68 => FeatureKind::Car,
+                        t if t < 0.80 => FeatureKind::Person,
+                        _ => FeatureKind::House,
+                    }
                 }
             } else if settled && chance < 0.62 {
                 match chance {

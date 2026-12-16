@@ -27,6 +27,51 @@ fn station_cycle_has_smooth_motion_and_dwell() {
 }
 
 #[test]
+fn earlier_generation_histories_migrate_on_load_and_save() {
+    let path = std::env::temp_dir().join(format!(
+        "windowseat-generation-migration-{}.json",
+        std::process::id()
+    ));
+    for generation in 1..crate::world::GENERATION {
+        let mut value = serde_json::to_value(crate::persistence::State::default()).unwrap();
+        value["generation"] = serde_json::json!(generation);
+        value["ride"] = serde_json::to_value(Ride::default()).unwrap();
+        value["bookmarks"] = serde_json::json!([Ride::default()]);
+        std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+
+        let state = crate::persistence::State::load(&path).unwrap();
+        assert_eq!(state.ride.unwrap().seed, Ride::default().seed);
+        assert_eq!(state.bookmarks.len(), 1);
+        crate::persistence::State::record(&path, &Ride::default(), false).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            saved["generation"],
+            serde_json::json!(crate::world::GENERATION)
+        );
+        assert_eq!(saved["bookmarks"].as_array().unwrap().len(), 1);
+    }
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn future_generation_history_is_rejected_without_rewriting_it() {
+    let path = std::env::temp_dir().join(format!(
+        "windowseat-future-generation-{}.json",
+        std::process::id()
+    ));
+    let mut value = serde_json::to_value(crate::persistence::State::default()).unwrap();
+    value["generation"] = serde_json::json!(crate::world::GENERATION + 1);
+    let original = serde_json::to_vec(&value).unwrap();
+    std::fs::write(&path, &original).unwrap();
+
+    let error = crate::persistence::State::load(&path).err().unwrap();
+    assert!(error.to_string().contains("world generation"));
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn geography_survives_chunk_boundaries_and_eviction() {
     let mut world = World::new(1984, Region::Komorebi);
     world.load(767.99);
@@ -322,29 +367,80 @@ fn collision_sweeps_the_full_interval() {
 
 #[test]
 fn manual_contacts_are_stable_across_frame_rates_and_save_restore() {
-    use crate::collision::{Obstacle, Traffic};
+    use crate::collision::{actor_position, Obstacle, Traffic};
     use crate::geography::Point;
     use crate::navigation::{Course, Navigation};
+    use crate::world::FeatureKind;
 
-    for (point, expected, seconds) in [
-        (Point { x: 3860.0, z: 89.0 }, Obstacle::Building, 7),
-        (Point { x: 3810.0, z: 55.0 }, Obstacle::Car, 6),
+    let template = Ride::default();
+    let mut generated = World::new(template.seed, template.region);
+    let mut candidates = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for x in (0..=12_288).step_by(crate::world::CHUNK as usize) {
+        generated.load(x as f64);
+        for feature in generated.features() {
+            if seen.insert(feature.key) {
+                candidates.push(*feature);
+            }
+        }
+    }
+
+    for (kind, expected) in [
+        (FeatureKind::House, Obstacle::Building),
+        (FeatureKind::Car, Obstacle::Car),
     ] {
-        let seed = Ride {
-            elapsed: f64::from(seconds),
-            mode: Mode::Drive,
-            navigation: Some(Navigation {
-                at: 0.0,
-                point,
-                course: Some(Course {
-                    heading: 0.0,
-                    start_heading: 0.0,
-                    throttle: 1.0,
-                    ease_in: false,
-                }),
-            }),
-            ..Ride::default()
-        };
+        let mut scenario = None;
+        for feature in candidates.iter().filter(|feature| feature.kind == kind) {
+            let map = generated.geography();
+            for approach in [1.0, 1.5, 2.0] {
+                let target = actor_position(map, feature, approach, &[]);
+                let start_x = target.x - 15.0 * approach - 10.0;
+                let player_x = target.x - 10.0;
+                let point = Point {
+                    x: start_x,
+                    z: target.z - (map.section(player_x).shore - map.section(start_x).shore),
+                };
+                let seconds = (approach + 3.0).ceil();
+                for lateral in [-5.0, -3.0, -1.0, 0.0, 1.0, 3.0, 5.0] {
+                    let point = Point {
+                        z: point.z + lateral,
+                        ..point
+                    };
+                    let seed = Ride {
+                        elapsed: seconds,
+                        mode: Mode::Drive,
+                        navigation: Some(Navigation {
+                            at: 0.0,
+                            point,
+                            course: Some(Course {
+                                heading: 0.0,
+                                start_heading: 0.0,
+                                throttle: 1.0,
+                                ease_in: false,
+                            }),
+                        }),
+                        ..template.clone()
+                    };
+                    let mut direct = seed.clone();
+                    Traffic::new(seed.seed, seed.region).update(&mut direct);
+                    if direct
+                        .obstruction()
+                        .is_some_and(|contact| contact.obstacle == expected)
+                    {
+                        scenario = Some((seed, point, seconds as u32));
+                        break;
+                    }
+                }
+                if scenario.is_some() {
+                    break;
+                }
+            }
+            if scenario.is_some() {
+                break;
+            }
+        }
+        let (seed, point, seconds) = scenario
+            .unwrap_or_else(|| panic!("generated {kind:?} contact scenario"));
         let mut direct = seed.clone();
         let mut traffic = Traffic::new(seed.seed, seed.region);
         traffic.update(&mut direct);
@@ -496,7 +592,7 @@ fn a_yielding_car_pulls_over_and_the_drive_restarts_smoothly() {
         mode: Mode::Drive,
         navigation: Some(Navigation {
             at: 0.0,
-            point: Point { x: 3810.0, z: 55.0 },
+            point: Point { x: 3356.2889862060547, z: 72.2390194212119 },
             course: Some(Course {
                 heading: 0.0,
                 start_heading: 0.0,
@@ -507,7 +603,7 @@ fn a_yielding_car_pulls_over_and_the_drive_restarts_smoothly() {
         ..Ride::default()
     };
     let mut waiting = seed.clone();
-    Engine::new(&waiting).advance(&mut waiting, 5.6);
+    Engine::new(&waiting).advance(&mut waiting, 4.0);
     let contact = waiting.obstruction().expect("car ahead");
     assert_eq!(contact.obstacle, Obstacle::Car);
     let response = waiting.yielding[0];

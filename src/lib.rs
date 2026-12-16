@@ -5,6 +5,7 @@ mod art;
 mod atmosphere;
 mod collision;
 mod director;
+mod diagnostic;
 mod geography;
 mod landscape;
 mod navigation;
@@ -65,8 +66,8 @@ impl BrowserEngine {
         camera: u32,
     ) -> *const u8 {
         const REGIONS: [&str; 3] = ["komorebi", "alpine", "nordlys"];
-        const CAMERAS: [&str; 6] = [
-            "landscape", "window", "carriage", "driver", "exterior", "director",
+        const CAMERAS: [&str; 4] = [
+            "window", "carriage", "driver", "exterior",
         ];
 
         self.ride.seed = u64::from(seed);

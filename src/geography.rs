@@ -1,5 +1,5 @@
-use crate::random::{hash, unit};
 use crate::presets::{Mode, Region};
+use crate::random::{hash, unit};
 use crate::world::{noise, smooth, Feature, FeatureKind};
 use serde::{Deserialize, Serialize};
 
@@ -80,17 +80,16 @@ impl Geography {
     }
 
     pub fn feature(self, feature: &Feature, seconds: f64) -> Point {
-        let amplitude = match feature.kind {
-            FeatureKind::Person => 12.0,
-            FeatureKind::Car => 75.0,
-            FeatureKind::Boat => 9.0,
+        // Each moving feature gets a stable route direction. Keep its
+        // displacement monotonic so a sampled pose never turns around.
+        let speed = match feature.kind {
+            FeatureKind::Person => 0.8,
+            FeatureKind::Car => 3.0,
+            FeatureKind::Boat => 0.45,
             _ => 0.0,
         };
-        let movement = if amplitude == 0.0 {
-            0.0
-        } else {
-            (seconds * (0.20 + f64::from(unit(feature.key)) * 0.28)).sin() * amplitude
-        };
+        let direction = if feature.key & 1 == 0 { -1.0 } else { 1.0 };
+        let movement = seconds.max(0.0) * speed * direction;
         let x = feature.x + movement;
         let section = self.section(x);
         let z = match feature.kind {
@@ -148,7 +147,14 @@ impl Section {
         };
         let ground = self.grade * smooth(ramp);
         let rough = if far > 0.0 { 0.76 } else { 1.0 };
-        let hills = self.relief * rise * (hill + fold * 0.27) * rough;
+        // Let broad, independently keyed landforms modulate the local folds.
+        // Sampling both route and cross-track coordinates gives the banks
+        // connected mass instead of a repeating set of diagonal ridges.
+        let massif = noise(map.key ^ 0xa2e1_690d, point.x / 1_280.0) * 0.58
+            + noise(map.key ^ 0x6c83_42bf, point.z / 360.0) * 0.42;
+        let spur = noise(map.key ^ 0x931a_0c57, point.x / 520.0 + point.z / 190.0);
+        let landform = 0.48 + massif * 0.70 + (spur - 0.5) * 0.18;
+        let hills = self.relief * rise * (hill * landform + fold * 0.27) * rough;
         let cliff = 4.0 * ramp * (1.0 - ramp) * (self.grade / self.bank_run * 2.35).min(1.0);
         let stone = (hills / 46.0).clamp(0.0, 1.0) * (0.25 + fold * 0.62);
         Elevation {
@@ -177,5 +183,22 @@ impl Section {
     pub fn accessible(self, mode: Mode, z: f64) -> f64 {
         let (low, high) = self.banks(mode);
         z.clamp(low, high)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn landforms_are_seeded_and_stable_at_absolute_coordinates() {
+        for region in [Region::Komorebi, Region::Alpine, Region::Nordlys] {
+            let sample = |seed| {
+                let map = Geography::new(seed, region);
+                [-1800.0, -420.0, 960.0, 2710.0].map(|x| map.elevation(Point { x, z: -310.0 }))
+            };
+            assert_ne!(sample(1984), sample(42), "{region} landforms ignore seed");
+            assert_eq!(sample(1984), sample(1984), "{region} changed on replay");
+        }
     }
 }

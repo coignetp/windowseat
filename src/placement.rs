@@ -94,6 +94,19 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_cross_chunk_identity_is_emitted_once() {
+        let left = Candidate {
+            id: 77,
+            point: Point { x: 767.9, z: 24.0 },
+            group: Group::Vegetation,
+            clearance: 2.0,
+            priority: 1,
+        };
+        let right = Candidate { point: Point { x: 768.1, ..left.point }, ..left };
+        assert_eq!(resolve_spacing(&[left, right]), vec![(Group::Vegetation, 77)]);
+    }
+
+    #[test]
     fn priority_wins_conflicts_and_groups_resolve_independently() {
         let candidates = [
             candidate(2, 0.0, 0.0, Group::Vegetation, 2),

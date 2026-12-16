@@ -22,6 +22,7 @@ Choose a world, weather, camera, or seed with command-line options:
 ./target/release/windowseat --world alpine --weather sleet
 ./target/release/windowseat --seed 1984 --still
 ./target/release/windowseat --seed 1984 --at 01:24:32 --export moment.png
+./target/release/windowseat --seed 1984 --at 01:24:32 --diagnostic --export route-map.png
 ```
 
 Run `windowseat --help` for the complete option list. Each new trip gets a seed; press **Tab** to view it. Use `--seed N` to replay a trip and `--resume` to continue the saved one.
@@ -30,7 +31,7 @@ Run `windowseat --help` for the complete option list. Each new trip gets a seed;
 
 | Key | Action |
 | --- | --- |
-| 1–6 | Select landscape, window, carriage, driver, exterior or director view |
+| 1–4 | Select window, carriage, driver or exterior view |
 | Tab | Show route, speed, distance, ETA, clock, weather and seed |
 | Space | Pause or resume |
 | Left / Right | Seek 30 seconds backward or forward |
@@ -40,6 +41,7 @@ Run `windowseat --help` for the complete option list. Each new trip gets a seed;
 | I / K | Increase or decrease exploration throttle |
 | R | Turn around while exploring |
 | F | Switch between manual steering and route following |
+| G | Cycle Komorebi → Alpine → Nordlys, keeping the seed and time. Exploration returns to route following. |
 | N / B / S | New seed, bookmark or PNG snapshot |
 | M / − / + | Toggle ambience or adjust its volume |
 | Q / Esc / Ctrl-C | Exit |
@@ -48,7 +50,7 @@ During exploration, **1–5** choose a direction and height; **6** restores that
 
 ## Run in a browser
 
-The browser viewer runs the same Rust renderer as the terminal application. It renders a 480×270 image and lets you change the world, camera and seed.
+The browser viewer runs the same Rust renderer as the terminal application. It renders a 480×270 image and lets you change the world, camera and seed. Press **G** to cycle worlds.
 
 Install the WebAssembly target once, then build the viewer:
 
@@ -78,6 +80,7 @@ Windowseat saves the active ride on exit and when bookmarking. State is stored u
 ```
 
 PNG exports are headless and deterministic for a given seed, world, time and resolution. Use `--resolution 640x360` or another size between `32x18` and `3840x2160`.
+`--diagnostic` exports the same sampled scene as a route map showing channels, routes, landmarks and object anchors.
 
 ## Worlds
 
@@ -97,6 +100,6 @@ Weather IDs, climate eligibility, transition duration, precipitation, visibility
 
 ## Development
 
-Run the Rust checks with `cargo test --locked`. `tests/release.sh` builds and installs the CLI in a temporary directory, runs the terminal interaction checks, and simulates a journey. `PLAN.md` describes the engine architecture and planned work.
+Run the Rust checks with `cargo test --locked`. `tests/release.sh` builds and installs the CLI in a temporary directory, runs the terminal interaction checks, and simulates a journey. See the [roadmap](PLAN.md) for planned visual improvements.
 
-The renderer uses authored pixel-art sprites over seeded world coordinates. A shared scene feeds each camera, so rolling shore hills, occasional arched water bridges, roads, platforms, traffic and animation stay aligned as the view changes. The browser build exposes the renderer through a small WebAssembly interface; terminal input, audio and persistence remain part of the native application.
+The renderer uses authored pixel-art sprites over seeded world coordinates. A shared scene feeds each camera, so rolling shore hills, occasional arched water bridges, roads, platforms, traffic and animation stay aligned as the view changes. The browser build exposes the renderer through a small WebAssembly interface; terminal input, audio and persistence remain part of the native application. See [RENDERERS.md](RENDERERS.md) for the scene boundary and diagnostic renderer.
