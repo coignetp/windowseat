@@ -1,170 +1,121 @@
-# Windowseat visual roadmap
+# Windowseat roadmap
 
-Start with one rainy evening at Hinode Harbor. Make the platform easy to read from a moving train, then carry the same lighting and composition principles into all three worlds. Keep the Nostalgia palette, existing routes and station schedules. The [world art plan](WORLD_ART_PLAN.md) gives regional art direction and examples.
+**First, make the ride audible.** A listener should hear the train slow into Hinode Harbor, pick out rain on the shelter during the stop and hear the wheels gather speed again. Keep playback silent by default.
 
-## Reference journey
+**Next, prepare a fourth world.** New worlds are in scope. Start with `cyberpunk`, a dense city of elevated railways, apartment towers, lit shops and canals. The first deliverable is one replayable city journey with a measured rendering cost. Use that journey to decide how to expand the world.
 
-Use Komorebi, seed 1984, generation 3. The clock advances during travel. Starting at 14:30 puts arrival at 18:06 local time. Repeat with a 06:00 start for daylight and 17:30 for night. Use clear weather and drizzle at the same time to isolate the effect of wet surfaces.
+## 1. Make native audio follow the journey
+
+Today `src/main.rs` checks audio every 400 ms, but `src/audio.rs` hands a 16-second WAV to macOS `afplay` and waits for it to finish. A train can stop while its wheels keep sounding. Fix that before layering in individual effects.
+
+- [ ] Record the current Komorebi approach, stop and departure using the reference journey below. Mark braking, standstill and first movement against the simulation timeline. Save a dry take and a drizzle take at the same volume.
+- [ ] Separate synthesis from output. Feed a mixer journey time, distance, speed, travel mode, weather conditions and nearby scene features. Render short blocks into either a test buffer or a continuous native output stream. Keep file operations and device startup off the render loop.
+- [ ] Carry oscillator phase, noise state and gain ramps across blocks. Start with a target of 100 ms or less from a change in motion to an audible response. Measure latency and underruns during a camera dissolve and a busy station approach.
+- [ ] Keep M and −/+ as master controls. Pause and mute must silence queued sound. On resume or seek, rebuild ongoing sounds at the destination and discard stale events. Release output on quit and let the ride continue if the device fails.
+- [ ] Keep simulation, PNG export and default playback free of device startup and temporary audio files. Keep the mixer testable without speakers. Leave browser playback for a separate decision.
+
+**Ready for effects when** the wheel rhythm stops with the train, volume changes are smooth and a minute of steady motion crosses the old 16-second boundaries without a gap or click.
+
+## 2. Build the sound effects in listening order
+
+Add one layer at a time. Save isolated tracks and the full mix so a reviewer can identify which layer masks a quieter cue.
+
+| Order | Sound | Trigger and behavior |
+| --- | --- | --- |
+| 1 | Rail joints and rolling vibration | Space the paired wheel taps by distance traveled. Thin out the low rumble as speed falls. Keep a quiet carriage hum at rest. |
+| 2 | Brakes, doors and departure | Fade in brake friction during deceleration. Play a soft door release once at a scheduled stop and a latch before departure. Skip both on an unscheduled halt. |
+| 3 | Weather and shelter | Use wind and precipitation from `src/weather.rs`. Blend diffuse rain into distinct roof taps near cover. Let snow soften the mix. |
+| 4 | Passing scenery | Anchor bridge resonance, passing traffic and platform ambience to route positions. Fade each source with distance and soften exterior sounds inside the carriage. |
+| 5 | Transfers | Crossfade to footsteps, tire noise or hull wash as travel mode changes. Match cadence to motion and retire the previous vehicle’s sounds. |
+
+- [ ] Schedule brief sounds when journey time crosses an event. Key each occurrence by journey, location and event type so two cameras sharing a scene cannot trigger it twice. Handle a skipped update separately from a deliberate seek.
+- [ ] Vary taps and impacts with stable seeded choices independent of visual randomness. Limit simultaneous sources and reserve headroom for a passing vehicle in heavy rain.
+- [ ] Render the same segment at 15, 30 and 60 simulation updates per second. Compare event counts and onset times, check peaks before clipping and test pause, direct seek, reload and repeated camera switches around a stop.
+- [ ] Extend `tests/pty_smoke.py` for mute, cleanup and unavailable output. Run `cargo test --locked` and listen through a full leg on headphones and laptop speakers.
+
+**Ready for city work when** a listener can distinguish approach, dwell and departure without watching, a camera cut never repeats a door cue and the rain stays audible between wheel taps. Record any distracting repetition during a longer ride.
+
+## 3. Prepare the cyberpunk world
+
+### Map the integration points
+
+- [ ] Trace `Region` from `src/presets.rs` through CLI help, save and replay, world cycling, WebAssembly and the browser selector. Inventory hard-coded lists and numeric IDs. Preserve the existing names and ordering when adding `cyberpunk`.
+- [ ] Capture generation 3 reference journeys for Komorebi, Alpine and Nordlys. Compare station times, seeded placement and matching frames after shared changes. Give city blocks their own random inputs so adding a rooftop detail cannot move a station.
+- [ ] Define the city’s materials, weather choices, station names and route features. Test the palette in bright daylight first. The skyline, track and platforms should read with every artificial light switched off.
+
+### Compose one trip from the outskirts to the center
+
+| Stretch | Buildings and sight lines | Light and sound |
+| --- | --- | --- |
+| Depot departure | Low workshops, water tanks and exposed service tracks give a first glimpse of distant towers. | Warm maintenance bays, transformer hum and sparse wheel echoes |
+| Residential canyon | Staggered apartment slabs crowd the line. Balconies, rooftop ducts and skywalks break up long facades. | Patches of occupied windows, laundry terraces in shadow and muffled traffic below |
+| Canal crossing | Open a gap between blocks to reveal a stepped skyline and an elevated interchange across the water. | Broken vertical reflections, bridge vibration and a brief release from street noise |
+| Market station | Stack shops under the viaduct and offices behind the platform. Keep a clear strip around the station name. | Cyan storefronts, amber platform lamps, occasional pink signs and rain on metal awnings |
+
+Pin the entry, widest view and exit of the canal crossing plus the market stop on one seed. Replay a second seed to check that the reveal survives changes in block width and tower height.
+
+### Prototype density and lighting
+
+- [ ] Generate lots in world coordinates with stable building IDs, setbacks, height ranges and roof profiles. Reserve space for track curves, platforms, roads and water before placing buildings. Check both sides of chunk boundaries.
+- [ ] Draw distant towers as grouped silhouettes, middle blocks as facade grids and nearby shops with authored signs, pipes, vents and awnings. Share geometry across cameras. Drop fine window detail with distance before it starts to shimmer.
+- [ ] Seed window occupancy by building, floor and room. Fade lights through dusk in groups. Leave whole floors dark and keep large signs sparse. Check that stationary windows stay fixed during motion, seeks and camera changes.
+- [ ] Draw most windows as bright pixels. Reserve light pools for nearby fixtures, limit their reach and hide them behind solid walls. Reflect signs on exposed wet streets and water. Keep covered paving dry and route signals legible.
+- [ ] Reuse the sound mixer for ventilation fans, elevated traffic and sheltered markets. Group distant sources by block and cap nearby voices. Listen for changes at the canal and under the viaduct.
+
+### Review before expanding the city
+
+- [ ] Benchmark the busiest existing station and the market approach on the same machine. Record median and 95th-percentile frame times, peak memory, visible buildings, active lights and audio underruns. Profile dry daylight and rainy night with lights toggled.
+- [ ] Review moving clips at 320×180 in Ghostty and 480×270 in the browser. Inspect all six cameras for flicker, repeated towers, signs obscuring the platform, clipping and sudden changes as chunks load.
+- [ ] Verify selection, save, reload and replay for all four worlds. Attach the city replay commands, comparison clips, sound samples and performance results. Resolve any missed frame budget or regressions in existing journeys before adding more districts.
+
+## Existing visual follow-ups
+
+Lighting, regional station layouts and regional landscape details are complete. Keep the remaining composition and shelter work independent of the sound and city milestones. The [world art plan](WORLD_ART_PLAN.md) records the regional art direction.
+
+### Reference journey
+
+Use Komorebi, seed 1984, generation 3. The clock advances during travel. Starting at 14:30 puts arrival at 18:06 local time. Repeat with a 06:00 start for daylight and 17:30 for night. Use clear weather and drizzle at the same time to isolate wet surfaces.
 
 | Elapsed time | Camera | What to inspect |
 | --- | --- | --- |
-| 00:08:59.5–00:09:01 | Driver | Track clearance, platform edge and first view of the shelter |
-| 00:09:20 | Window and landscape | Sign readability, roof shadow, lamp placement and reflections during the stop |
-| 00:09:39–00:09:55 | Exterior | Platform end, changing occlusion and transition back to open scenery |
-| 00:20:22–00:20:58 | Window | Compare Kogane Harbor with Hinode Harbor under matching local light |
+| 00:08:59.5–00:09:01 | Driver | Track clearance, platform edge and shelter approach |
+| 00:09:20 | Window and landscape | Sign readability, roof shadow and reflections during the stop |
+| 00:09:39–00:09:55 | Exterior | Platform end, changing occlusion and return to open scenery |
+| 00:20:22–00:20:58 | Window | Kogane Harbor against Hinode Harbor under matching local light |
 
-For a daylight comparison at 09:44 local time, capture 00:09:20 with a 06:00 start and 00:20:40 with a 01:28 start. Use the same weather. Confirm event times with the timeline when changing seeds, worlds or generation.
+For a daylight comparison at 09:44 local time, capture 00:09:20 with a 06:00 start and 00:20:40 with a 01:28 start. Confirm event times with the timeline before reusing them with another seed, world or generation.
 
-### Capture sets
+### Pin one landscape opening per world
 
-Use the smallest set that answers the question under review. Keep the original frames alongside each candidate.
-
-| Set | Shots | Decision |
-| --- | --- | --- |
-| Light | Hinode at 560 s, window view, three start times × clear and drizzle | Do changes respond to light and surface wetness independently? |
-| Approach | Driver from 539.5 s, 12 frames spaced 0.25 s apart, then normal-speed playback from 525 s | Does the eye follow the platform edge into the stop without flicker? |
-| Architecture | Both stops below in each world, 560 s and 1240 s, matched daylight, window and exterior | Can the regional roofline and the differences between stops be seen at train speed and at rest? |
-| Motion | Same rainy dwell with animation disabled and enabled, followed by a dry control | Does the new effect remain attached, occasional and weather-dependent? |
-
-Generation 3, seed 1984 uses the same first two stop intervals in all three worlds. Recheck the timeline before reusing these times with other seeds.
-
-| World | First stop | Second stop | Compare |
-| --- | --- | --- | --- |
-| Komorebi | Hinode Harbor | Kogane Harbor | Roof pitch, entrance position and planting |
-| Alpine | Silber Dorf | Tannen Dorf | Eave depth, masonry base and bench placement |
-| Nordlys | Fjordvik Nord | Havn Nord | Windbreak, board colors and waiting-room windows |
-
-## 1. Lighting and weather
-
-- [x] Tune sky, distant ridges and nearby silhouettes together in `src/sky.rs` and `src/landscape.rs`. Keep distant layers softer than the roofline and platform edge, including under cloud cover.
-- [x] Replace the station-centered tint in `src/projection.rs` with pools centered on the existing lamp anchors. Fade them in through dusk and keep the space between lamps darker.
-- [x] Coordinate the paving with `wet_ground` in `src/render.rs`. Break up wet reflections, mask sheltered surfaces and soften highlights under snow.
-
-### Implementation order
-
-1. **Establish the daylight palette.** Compare adjacent sky, ridge, tree and roof colors in a clear frame. Keep the strongest light–dark edges near the platform lip and sign. Check the same silhouette under overcast light before tuning the night palette.
-2. **Locate the light sources.** Use the lamp positions emitted by the world. The current pair sits 33 units before and 44 units after the station center. Derive the lighting from those objects so a layout change moves the illumination with them. Gather nearby lamps once per scene and skip samples outside each light’s reach.
-3. **Separate light from reflection.** Apply a soft warm falloff to dry paving. Add narrow interrupted highlights on wet exposed paving, with variation keyed to ground coordinates. Keep the light visible on dry ground. Snow should diffuse the lit area and suppress the wet streaks.
-4. **Check the final drawing order.** The current wet-ground pass draws a screen-space pattern near the bottom of the frame. Inspect it over the new paving, shelter posts and passing train. Prevent a second highlight from being painted across foreground objects. Keep rain on the window independent of puddles outside.
-
-| Deliberate test change | Expected result |
-| --- | --- |
-| Remove one lamp from the fixture | Its contribution disappears and the opposite pool stays in place |
-| Move the camera while holding world time fixed | A marked point on the paving retains its illumination when visible |
-| Cover half a wet patch with a shelter | The exposed half retains the wet highlight and the covered half retains diffuse light |
-| Sample both sides of dusk onset | Brightness follows the shared night factor without a single-frame switch |
-
-**Automated validation.** At fixed night lighting, sample the paving under each lamp, between them and outside their reach. Compare the contribution with lamps disabled at the same points. Moving one fixture in a test scene should move its pool. Check dry, wet and sheltered samples separately.
-
-**Visual acceptance.** Watch a dusk transition from the cab and window. The lamps brighten gradually, reflections stay on the ground, the platform edge remains visible and the sign stays readable at rest. Check an empty stretch of track for stray light.
-
-## 2. Landscape composition and decoration
-
-- [ ] Select one leg per world and mark the point where a major view opens up. Frame a bay in Komorebi, a lake below a viaduct in Alpine and a fjord in Nordlys.
-- [x] Shape foreground gaps around those views. Use grouped trees and fences to frame the middle distance. Simplify fine detail at distance to reduce shimmer.
-- [x] Add one regional detail group per world, starting with field banks, stone walls and jetty posts respectively. Place them along suitable terrain features with gaps between groups. Keep decorative randomness independent of route and terrain generation.
-
-### Build one landscape sequence per world
+Choose a suitable existing route location for each composition. Preserve seeded geography; if the proposed feature is absent, use a comparable local view. Record the opening start, widest point and end in elapsed seconds.
 
 | World | Before the opening | Main view | How the view closes |
 | --- | --- | --- | --- |
-| Komorebi | Cedar trunks and short garden fences | A low field edge leaves a strip of bay visible beyond it | A cluster of roofs leads into the harbor |
-| Alpine | A wooded cut with a low retaining wall | A gap reveals the curve of the lake and bridge supports | A rising meadow brings the foreground back gradually |
+| Komorebi | Cedar trunks and short garden fences | A low field edge leaves a strip of bay visible beyond it | Roofs lead into the harbor |
+| Alpine | A wooded cut with a low retaining wall | A gap reveals the lake curve and bridge supports | A rising meadow brings the foreground back gradually |
 | Nordlys | A sheltered slope with scattered pine | A low headland exposes open water against a distant ridge | A jetty and sheds introduce the next settlement |
 
-Find a suitable existing location for each composition using the route contact sheets. Record the start, widest opening and end in elapsed seconds. If the terrain lacks a proposed feature, choose a comparable local view. Preserve seeded geography. The regional framing and detail groups are in place; exact three-point view pins on a reviewed route remain open.
+Review each pinned opening in landscape and driver views at normal speed. The distant subject should remain recognizable through the opening. Repeat on a second seed per world to catch repeated spacing, abrupt density changes or obstructed views. Save the elapsed time and replay details for each defect.
 
-### Placement and scale
+### Optional shelter eave drip
 
-- **Field banks.** Follow field edges on gentle terrain. End before a path or water crossing. Vary length and leave occasional access gaps.
-- **Retaining walls.** Follow the uphill side of a cut. Step the top edge with the grade and terminate at bridge approaches. Avoid isolated segments that appear suspended.
-- **Jetty posts.** Align groups with existing shore access. Check contact against the local waterline and leave the sailing channel clear.
-- **Distance.** Draw close groups with a few distinct edges, merge middle-distance details into solid forms and omit distant single-pixel accents. Scrub camera motion through each transition to catch sudden disappearance.
-- **Conflict handling.** Resolve optional props against existing footprints in `src/placement.rs`. Drop a conflicting decoration before displacing a required structure. Keep purely painted details inside the parent sprite’s bounds.
+- [ ] Prototype one drip from a shelter eave during drizzle. Anchor it to the roof, stop it at the paving and stop emission when the rain clears. Derive phase from journey time and stable shelter identity.
+- [ ] Compare equal-length clips with and without the effect. Keep it only if it makes the rain easier to perceive without drawing attention away from the station. The lighting and station work can ship without it.
 
-For each group, test one suitable site, one blocked site and one crossing a chunk edge. Include an intentionally invalid placement to show that the check can catch the defect.
-
-**Automated validation.** Extend generation fixtures for new prop kinds. Cover steep ground, shorelines, occupied sites and chunk boundaries. Regenerate in reverse order and after eviction. Compare IDs and positions, then disable decorations and confirm terrain samples, tracks and station times are unchanged.
-
-**Visual acceptance.** Review each marked opening in landscape and driver views at normal speed. The distant subject should remain recognizable through the opening. Repeat on a second seed per world to catch repeated spacing, abrupt density changes and obstructed views. Save the elapsed time of any defect.
-
-## 3. Stations with local character
-
-- [x] Rework the existing shelter silhouettes around tiled eaves in Komorebi, broad pitched roofs in Alpine and glazed windbreaks in Nordlys. Reuse the sign, lamp and platform anchors.
-- [x] Compose the approach, stop and departure together. Lead a visible path to the entrance, leave clear space around the name and taper the platform into local scenery.
-- [x] Vary two consecutive stops per world through shelter size, seating and one local prop group. Check the longest generated names before settling the sign dimensions.
-
-### Build a reusable stop layout
-
-1. **Block out the platform.** Mark the track edge, walking route, crossing, shelter footprint, sign and lamp positions in a diagnostic capture. Reserve the path from the entrance to the boarding area before placing seating or planters.
-2. **Draw the shelter at three distances.** Start with roof and supports in `src/sprites.rs`. Add regional materials once the silhouette works in the driver view. Reserve small details such as bracket shadows, a timetable or a crate for close views.
-3. **Vary the stops.** Give the first Komorebi stop a planter near the entrance and the second a bicycle rack at the far end. Try a short bench versus a longer covered seating area in Alpine, and an open windbreak versus an enclosed waiting room in Nordlys. Omit optional details if they obscure the sign or narrow the path.
-4. **Verify the sign at actual size.** The current sprite draws lettering above scale 0.88 and caps it at 24 characters. Test short, longest generated and 24-character labels immediately below and above that threshold. Check that the first and last glyphs fit the panel. Require readable lettering in the intended close view and a stable sign silhouette at distance.
-5. **Inspect occlusion.** Follow a shelter post as it passes in front of the bench and behind the window frame. Walk the platform in both directions. Check for light leaking through opaque walls, doubled posts or visible gaps beneath the base.
-
-**Automated validation.** Extend the existing side and driver station projection test to cover shelter and lamp anchors. Check that prop footprints avoid the track, crossing and walking route. Verify identical station names and layouts after seeking away and back.
-
-**Visual acceptance.** Compare two stops per world in matching light, first with names hidden to judge regional identity and then with names visible to check lettering. Inspect the entire stop from the window and walk past the shelter to catch floating props or blocked entrances.
-
-## 4. Optional animation
-
-- [ ] Prototype a single drip from a shelter eave during drizzle. Anchor it to the roof, stop it at the paving and end emission when the rain clears. Derive phase from journey time and shelter identity.
-- [ ] Compare equal-length clips with and without the effect. Keep it only if it makes the rain easier to perceive without drawing attention away from the station.
-
-### Motion cases
-
-| State | Behavior to implement and check |
+| State | Expected behavior |
 | --- | --- |
 | Dry roof | No droplets, including after a direct seek into clear weather |
 | Drizzle | A bead forms at one eave tip, falls and ends on the paving without crossing a bench |
 | Rain easing | Finish a visible fall and stop spawning new drops once the roof dries |
-| Two visible shelters | Stagger phases using stable shelter identities. Adding a third shelter leaves both phases unchanged |
-| Pause or camera dissolve | A paused drop stays fixed in world space. Both views sample the same point during a dissolve |
+| Two visible shelters | Stable shelter identities stagger phases; adding a third shelter does not change the first two |
+| Pause or camera dissolve | A paused drop stays fixed in world space; both views sample the same point during a dissolve |
 
-Use the station flag attachment tests in `src/checks/continuity.rs` as a model. Compare poses at identical elapsed times after playback at 15, 30 and 60 updates per second. Include a deliberately shifted roof anchor and confirm the test detects it.
+Use the station flag attachment tests in `src/checks/continuity.rs` as a model. Compare poses at identical elapsed times after playback at 15, 30 and 60 updates per second. Include a deliberately shifted roof anchor and confirm the check detects it. Sample emission, mid-fall, impact and loop restart; pause, resume, seek and reload at the same journey time. Defer the animation if it flickers or its repetition distracts.
 
-**Validation.** Sample emission, mid-fall, impact and loop restart. Pause, resume, seek and reload at the same journey time. Verify matching poses and no drift during a camera change. Defer animation if the effect flickers or its repetition is distracting. The first three phases can ship without it.
+## Review record
 
-## Validation workflow
+**2026-12-16.** Lighting and station work passed automated checks and visual inspection on generation 3, seed 1984. Captures are under `target/plan-review/station-captures/`; route contact sheets and per-frame flags are under `target/plan-review/`. `python3 tests/review_sequences.py --output target/plan-review` reported no adjacent-frame flags in station-approach or transfer-walk clips. The light-pool check confirmed warmer paving under a lamp than between lamps and no wet highlight beneath the shelter. Regional shelters and local props were inspected at matched daylight in window and driver views. Remaining work: record the three-point landscape opening pins and evaluate the optional eave drip.
 
-Before editing the artwork, capture the existing sequences and the reference timeline.
+**2026-12-17.** Build revision `359d6d5` with no source changes after that commit. The native mixer now renders continuous blocks and the cyberpunk journey is registered as the fourth world. `cargo test --locked` passed (84 tests, 6 ignored); `python3 tests/pty_smoke.py` passed. The review set at `target/plan-review/` includes the cyberpunk replay timeline and clips; the market night window capture is `target/plan-review/cyberpunk/market-night-window.png`, replayed with `./target/release/windowseat --no-save --world cyberpunk --seed 1984 --generation 3 --time 17:30 --weather rain --at 539.5 --camera window --resolution 480x270 --export target/plan-review/cyberpunk/market-night-window.png`. The daylight skyline capture uses the same command with `--time 09:00 --weather clear --at 420 --camera landscape --export target/plan-review/cyberpunk/skyline-day-landscape.png`. Three 90-frame rainy driver benchmarks at 480×270 measured median generation p95 of 5.26 ms for cyberpunk and 5.05 ms for Komorebi, with median peak RSS of 10.3 MiB and 10.1 MiB respectively. The route and skyline are replayable within this initial cost; the full sound effects, six-camera visual review, canal pins, and remaining city art are still open.
 
-```sh
-cargo build --release --locked
-python3 tests/review_sequences.py --output target/art-before
-./target/release/windowseat --no-save --world komorebi --seed 1984 --generation 3 --time 14:30 --simulate 00:30:00 --timeline
-```
-
-Add the reference shots above to the comparison set. For example, export the rainy stop with this command and change the filename for the matching after shot.
-
-```sh
-./target/release/windowseat --no-save --world komorebi --seed 1984 --generation 3 --time 14:30 --weather drizzle --at 00:09:20 --camera window --resolution 480x270 --export target/hinode-before.png
-```
-
-After each phase, run the focused checks described above as part of the Rust suite and capture a fresh comparison.
-
-```sh
-cargo test --locked
-cargo build --release --locked
-python3 tests/review_sequences.py --output target/art-after
-```
-
-### Performance comparison
-
-Run the following on the baseline and candidate builds. The 90 frames cover three simulated seconds across arrival. Repeat with `--at 560 --camera window` for the stationary scene and with the recorded start of the wooded approach in landscape view.
-
-```sh
-./target/release/windowseat --no-save --world komorebi --seed 1984 --generation 3 --time 14:30 --weather drizzle --at 539.5 --camera driver --resolution 480x270 --benchmark 90
-```
-
-Warm up once, then record three runs per case on the same machine. Compare the median of the reported generation p95 values, encoding p95 and peak RSS separately. Investigate a generation p95 increase above 10% by repeating the comparison with the new effect disabled. Treat 10% as a proposed review trigger. The benchmark writes to `/dev/null`, so check actual display smoothness separately.
-
-### Review record
-
-For each phase, record the build revision and any uncommitted changes, capture set, exact replay command, before and after paths, expected change, observed defect and pass or follow-up decision. Keep unresolved defects tied to the smallest reproducible clip.
-
-**2026-12-16 review.** Lighting and station work passed automated checks and visual inspection on generation 3, seed 1984. Captures are under `target/plan-review/station-captures/`; the route contact sheets and per-frame flags are in `target/plan-review/`. `python3 tests/review_sequences.py --output target/plan-review` reported no adjacent-frame flags in station-approach or transfer-walk clips. The light-pool check confirms warmer paving under a lamp than between lamps and no wet highlight beneath the shelter. Regional shelters and local props were inspected at matched daylight in window and driver views. Exact landscape opening pins (before, widest, end) and the optional eave drip remain follow-up items.
-
-- **Automated checks.** Require passing tests. Inspect flagged frames in each run’s `metrics.json`. The script flags changes between adjacent frames within a run. Compare the before and after contact sheets separately to judge the artwork.
-- **Playback.** Review at 320×180 and 480×270. Replay the wet station and wooded approach in Ghostty and the browser on the same machine. Compare frame times with the baseline, including a director dissolve. Investigate any repeatable new stutter.
-- **Sign-off.** Keep paired frames, a short moving sequence per affected world and the replay commands. Record each failed check with its seed, generation, camera, weather and elapsed time. Recheck the same scene after the fix before marking a phase complete.
+For each remaining phase, record the build revision and uncommitted changes, capture set, exact replay command, before and after paths, expected change, observed defect and pass or follow-up decision. Keep unresolved defects tied to the smallest reproducible clip.
