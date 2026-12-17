@@ -1,4 +1,5 @@
 use crate::projection::View;
+use crate::random::{hash, unit};
 use crate::pixels::{mix, rgb, Canvas, WIDTH};
 use crate::presets::{Camera, Region};
 use crate::sky::{Light, HORIZON};
@@ -7,6 +8,10 @@ use crate::scene::District;
 use crate::world::{noise, smooth, CatenaryPole, LandmarkKind};
 
 pub fn ridges(c: &mut Canvas, district: &District, x: f64, light: Light) {
+    if district.region == Region::Cyberpunk {
+        cyberpunk_skyline(c, district.map.key, x, light);
+        return;
+    }
     let lift = match district.region {
         Region::Komorebi => 6.0,
         Region::Alpine => 54.0,
@@ -73,6 +78,90 @@ pub fn ridges(c: &mut Canvas, district: &District, x: f64, light: Light) {
             }
             if px % 4 == 0 {
                 c.dot(px, y + 3 + (small * 9.0) as i32, mix(color, rim, 0.49));
+            }
+        }
+    }
+}
+
+fn cyberpunk_skyline(c: &mut Canvas, key: u64, x: f64, light: Light) {
+    for y in 103..HORIZON + 12 {
+        let rise = 1.0 - (y - 103) as f32 / 47.0;
+        let glow = mix(rgb(0x39263f), rgb(0xb24e75), light.night * 0.62 + 0.20);
+        for px in 0..WIDTH {
+            c.blend(px, y, glow, rise * 0.20);
+        }
+    }
+    let layers = [
+        (26.0, 174.0, 38.0, 34.0, 0x26374a, 0.58),
+        (17.0, 161.0, 58.0, 55.0, 0x202f42, 0.72),
+        (11.0, 148.0, 78.0, 72.0, 0x172b3b, 0.86),
+    ];
+    for (layer, (meters_per_pixel, baseline, min_height, height_span, base_color, haze))
+        in layers.into_iter().enumerate()
+    {
+        for px in 0..WIDTH {
+            let world_x = x - (f64::from(px) - f64::from(WIDTH) / 2.0) * meters_per_pixel;
+            let lot_width = 140.0 + unit(key ^ (layer as u64 * 781 + 19)) as f64 * 170.0;
+            let lot = (world_x / lot_width).floor() as i64;
+            let lot_key = crate::random::hash(key ^ lot as u64 ^ (layer as u64 * 0x7d31));
+            let local = (world_x - lot as f64 * lot_width) / lot_width;
+            let building_width = 0.68 + f64::from(unit(lot_key ^ 5)) * 0.28;
+            if local > building_width {
+                continue;
+            }
+            let height = min_height + f64::from(unit(lot_key ^ 14)) * height_span;
+            let top = (baseline - height) as i32;
+            let base = baseline as i32;
+            let wall = light.haze(mix(rgb(base_color), rgb(0x301f38), light.night * 0.38), haze);
+            c.rect(px, top, 1, base - top, wall);
+            let floor = ((f64::from(base - top) / 5.0).floor() as i32).max(1);
+            for room in 0..floor {
+                let room_key = crate::random::hash(lot_key ^ room as u64 * 0x9e37);
+                let occupancy = unit(room_key ^ 31);
+                let dusk = (light.night * 0.76 + light.cover * 0.18).clamp(0.0, 1.0);
+                if occupancy < dusk * 0.72 && (px + room) % 4 != 0 {
+                    let color = match room_key % 5 {
+                        0 => rgb(0x50becb),
+                        1 => rgb(0xd66da7),
+                        _ => rgb(0xe4b47a),
+                    };
+                    c.dot(px, base - room * 5 - 2, light.haze(color, haze * 0.45));
+                }
+            }
+            if lot_key % 13 == 0 && (0.34..0.48).contains(&local) && light.night > 0.14 {
+                let sign = if lot_key & 1 == 0 { 0x4fd1d0 } else { 0xe15c9b };
+                c.rect(px, top + 8, 5, 5, light.haze(rgb(sign), haze * 0.30));
+                c.rect(px + 1, top + 10, 3, 1, rgb(0xffc777));
+            }
+            if (lot_key >> 7) % 6 == 0 && local < 0.12 {
+                c.rect(px, top - 4, 1, 4, light.haze(rgb(0x5bc0c2), haze * 0.4));
+            }
+        }
+    }
+}
+
+pub fn cyberpunk_reflections(c: &mut Canvas, x: f64, wetness: f32, light: Light) {
+    let strength = wetness.clamp(0.0, 1.0) * (0.18 + light.night * 0.22);
+    if strength < 0.025 {
+        return;
+    }
+    for row in 0..4 {
+        for px in (0..WIDTH).step_by(13) {
+            let world_cell = (x * 0.11 + f64::from(px) * 0.43 + f64::from(row) * 31.0).floor() as i64;
+            let key = hash(world_cell as u64 ^ row as u64 * 0x9e37);
+            if key % 5 == 0 {
+                continue;
+            }
+            let color = match key % 4 {
+                0 => rgb(0x58c6ca),
+                1 => rgb(0xd9659d),
+                _ => rgb(0xe4b77a),
+            };
+            let y = 222 + row * 4 + (key % 3) as i32;
+            let width = 2 + ((key >> 8) % 8) as i32;
+            for dx in 0..width {
+                let fade = 1.0 - dx as f32 / width as f32;
+                c.blend(px + dx, y, color, strength * 0.42 * fade);
             }
         }
     }
@@ -197,6 +286,21 @@ mod tests {
         cyberpunk_railway(&mut later, light, 13.0);
         assert_eq!(a.pixels, b.pixels);
         assert_ne!(a.pixels, later.pixels);
+    }
+
+    #[test]
+    fn cyberpunk_skyline_is_stable_at_the_same_route_position() {
+        let ride = Ride {
+            region: Region::Cyberpunk,
+            ..Ride::default()
+        };
+        let mut world = World::new(ride.seed, ride.region);
+        let scene = Scene::sample(&mut world, &ride);
+        let mut a = Canvas::new();
+        let mut b = Canvas::new();
+        ridges(&mut a, &scene.district, 420.0, scene.light);
+        ridges(&mut b, &scene.district, 420.0, scene.light);
+        assert_eq!(a.pixels, b.pixels);
     }
 
     #[test]

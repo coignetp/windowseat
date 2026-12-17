@@ -280,19 +280,21 @@ impl Sprite {
     }
 
     fn cyberpunk_tower(self, c: &mut Canvas, light: Light, key: u64) {
-        let wall = light.haze(mix(rgb(0x536575), rgb(0x202c3c), light.night * 0.26), 0.18);
-        let side = light.haze(rgb(0x344452), 0.12);
-        let roof = light.haze(rgb(0x70818a), 0.18);
-        self.rect(c, -19, -58, 38, 58, wall);
-        self.rect(c, -19, -58, 6, 58, side);
-        self.rect(c, -20, -59, 40, 3, roof);
-        self.rect(c, -21, -2, 42, 2, side);
+        let width = 16 + (key % 9) as i32;
+        let height = 58 + ((key >> 8) % 44) as i32;
+        let wall = light.haze(mix(rgb(0x4a5065), rgb(0x202333), light.night * 0.35), 0.18);
+        let side = light.haze(rgb(0x292c3d), 0.12);
+        let roof = light.haze(rgb(0x73808e), 0.18);
+        self.rect(c, -width, -height, width * 2, height, wall);
+        self.rect(c, -width, -height, 5, height, side);
+        self.rect(c, -width + 4, -height - 5, width * 2 - 8, 5, roof);
+        self.rect(c, -width - 1, -2, width * 2 + 2, 2, side);
         // Reduce window work before individual pixels begin to shimmer at
         // distance. The coarser passes retain the building silhouette.
         let floor_step = if self.scale < 0.38 { 4 } else if self.scale < 0.7 { 2 } else { 1 };
         let room_step = if self.scale < 0.38 { 3 } else if self.scale < 0.7 { 2 } else { 1 };
-        for floor in (0..13).step_by(floor_step) {
-            for room in (0..7).step_by(room_step) {
+        for floor in (0..height / 5).step_by(floor_step) {
+            for room in (0..(width * 2 - 8) / 5).step_by(room_step) {
                 let id = crate::random::hash(key ^ (floor * 37 + room * 101) as u64);
                 let lit = (id % 100) < 38;
                 let window = if lit {
@@ -306,16 +308,20 @@ impl Sprite {
                 } else {
                     light.haze(rgb(0x33404a), 0.08)
                 };
-                let x = -15 + room * 5;
-                let y = -53 + floor * 4;
+                let x = -width + 5 + room * 5;
+                let y = -height + 5 + floor * 5;
                 self.rect(c, x, y, 3, 2, side);
                 self.rect(c, x + 1, y, 2, 1, window);
             }
         }
-        if key % 5 == 0 {
-            let sign = light.haze(rgb(if key & 1 == 0 { 0x55c5cc } else { 0xd96eaa }), 0.12);
-            self.rect(c, 9, -42, 7, 12, side);
-            self.rect(c, 10, -40, 5, 8, sign);
+        if key % 3 == 0 {
+            let sign = light.haze(rgb(if key & 1 == 0 { 0x51d5d4 } else { 0xf05c9d }), 0.08);
+            self.rect(c, width - 9, -height / 2, 7, 17, side);
+            self.rect(c, width - 8, -height / 2 + 2, 5, 12, sign);
+        }
+        if key % 4 == 0 {
+            self.rect(c, -2, -height - 12, 1, 8, side);
+            self.rect(c, -2, -height - 13, 1, 1, light.haze(rgb(0x5bc0c2), 0.08));
         }
     }
 
