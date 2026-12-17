@@ -41,6 +41,25 @@ fn cyberpunk_route_has_a_named_market_stop_and_replayable_city() {
 }
 
 #[test]
+fn cyberpunk_generation_contains_only_buildings_and_crowds() {
+    let mut world = World::new(1984, Region::Cyberpunk);
+    world.load_local(0.0);
+    let features: Vec<_> = world.features().map(|feature| feature.kind).collect();
+    assert!(features.iter().any(|kind| *kind == crate::world::FeatureKind::Tower));
+    assert!(features.iter().any(|kind| *kind == crate::world::FeatureKind::Person));
+    assert!(features.iter().all(|kind| matches!(
+        kind,
+        crate::world::FeatureKind::Tower | crate::world::FeatureKind::House | crate::world::FeatureKind::Person
+    )));
+    let crowd = features
+        .iter()
+        .filter(|kind| **kind == crate::world::FeatureKind::Person)
+        .count();
+    assert!(crowd * 4 > features.len(), "the city lots should include dense pedestrian crowds");
+    assert!(world.vegetation_patches(0.0, &[], &[]).is_empty());
+}
+
+#[test]
 fn earlier_generation_histories_migrate_on_load_and_save() {
     let path = std::env::temp_dir().join(format!(
         "windowseat-generation-migration-{}.json",

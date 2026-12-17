@@ -140,6 +140,28 @@ fn cyberpunk_skyline(c: &mut Canvas, key: u64, x: f64, light: Light) {
     }
 }
 
+pub fn cyberpunk_flyers(c: &mut Canvas, key: u64, route_x: f64, seconds: f64, light: Light) {
+    for index in 0..5u64 {
+        let id = hash(key ^ index.wrapping_mul(0x9e37_79b9));
+        let speed = 19.0 + f64::from(unit(id ^ 11)) * 27.0;
+        let origin = (id % 12_000) as f64 - 6_000.0;
+        let world_x = origin + seconds * speed;
+        let px = (f64::from(WIDTH) / 2.0 + (world_x - route_x) * 0.075).round() as i32;
+        if !(-32..WIDTH + 32).contains(&px) {
+            continue;
+        }
+        let y = 52 + ((id >> 13) % 70) as i32;
+        let cyan = id & 1 == 0;
+        let hull = light.haze(rgb(if cyan { 0x5bcbd0 } else { 0xd467a4 }), 0.08);
+        let lamp = rgb(if cyan { 0xffc777 } else { 0x70e2e0 });
+        c.line((px - 22, y + 3), (px - 5, y + 1), light.haze(rgb(if cyan { 0x42aebd } else { 0xa24783 }), 0.04));
+        c.polygon(&[(px - 7, y + 2), (px - 3, y - 2), (px + 8, y - 1), (px + 13, y + 2), (px + 7, y + 5), (px - 4, y + 5)], hull);
+        c.rect(px + 1, y - 1, 5, 2, rgb(0x28364a));
+        c.dot(px + 10, y + 2, lamp);
+        c.dot(px - 4, y + 5, light.haze(rgb(0xf05c9d), 0.05));
+    }
+}
+
 pub fn cyberpunk_reflections(c: &mut Canvas, x: f64, wetness: f32, light: Light) {
     let strength = wetness.clamp(0.0, 1.0) * (0.18 + light.night * 0.22);
     if strength < 0.025 {
@@ -284,6 +306,19 @@ mod tests {
         cyberpunk_railway(&mut a, light, 12.0);
         cyberpunk_railway(&mut b, light, 12.0);
         cyberpunk_railway(&mut later, light, 13.0);
+        assert_eq!(a.pixels, b.pixels);
+        assert_ne!(a.pixels, later.pixels);
+    }
+
+    #[test]
+    fn cyberpunk_flyers_replay_from_journey_time() {
+        let light = crate::sky::Light::sunset();
+        let mut a = Canvas::new();
+        let mut b = Canvas::new();
+        let mut later = Canvas::new();
+        cyberpunk_flyers(&mut a, 1984, 420.0, 12.0, light);
+        cyberpunk_flyers(&mut b, 1984, 420.0, 12.0, light);
+        cyberpunk_flyers(&mut later, 1984, 420.0, 13.0, light);
         assert_eq!(a.pixels, b.pixels);
         assert_ne!(a.pixels, later.pixels);
     }

@@ -176,6 +176,9 @@ impl Renderer {
                 art::gulls(c, light, seed, x, seconds);
             });
         }
+        if region == Region::Cyberpunk {
+            landscape::cyberpunk_flyers(c, scene.district.map.key, x, seconds, light);
+        }
         projection::render(c, scene, &view, light);
         if region == crate::presets::Region::Cyberpunk {
             landscape::cyberpunk_reflections(c, x, weather.wetness, light);

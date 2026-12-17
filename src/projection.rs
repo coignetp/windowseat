@@ -660,6 +660,7 @@ fn draw_feature(
         FeatureKind::Tower => 0.49,
         FeatureKind::House => 0.25,
         FeatureKind::Car => 0.16,
+        FeatureKind::Person if region == Region::Cyberpunk => 0.28,
         FeatureKind::Person => 0.14,
         FeatureKind::Grass => 0.075,
         FeatureKind::Boat => 0.22,

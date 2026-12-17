@@ -455,6 +455,9 @@ impl World {
         landmarks: &[Landmark],
         stations: &[transport::Station],
     ) -> Vec<Feature> {
+        if self.region == Region::Cyberpunk {
+            return Vec::new();
+        }
         let map = self.geography();
         let mut features = Vec::new();
         let patch = (x / 126.0).floor() as i64;
@@ -542,7 +545,7 @@ impl World {
             Region::Alpine => 104,
             Region::Nordlys => 80,
             Region::Komorebi => 38,
-            Region::Cyberpunk => 4,
+            Region::Cyberpunk => 0,
         };
         // Keep the original keyed features intact, then use a separate index
         // range for denser city lots. This keeps established identities stable
@@ -569,7 +572,13 @@ impl World {
             let city_lot = self.region == Region::Cyberpunk && i >= 66;
             let city = city_lot || near(LandmarkKind::City) || chance > 0.995;
             let wet = self.water(x) > 0.7;
-            let kind = if city {
+            let kind = if self.region == Region::Cyberpunk {
+                match chance {
+                    t if t < 0.46 => FeatureKind::Tower,
+                    t if t < 0.64 => FeatureKind::House,
+                    _ => FeatureKind::Person,
+                }
+            } else if city {
                 if city_lot {
                     if chance < 0.64 {
                         FeatureKind::Tower
