@@ -87,6 +87,8 @@ fn mode_id(mode: Mode) -> u32 {
 pub struct Mixer {
     sample_rate: f32,
     phase: f32,
+    wheel_phase: f32,
+    breeze_phase: f32,
     hum_phase: f32,
     noise: u32,
     low: f32,
@@ -103,6 +105,8 @@ impl Mixer {
         Self {
             sample_rate: sample_rate.max(1) as f32,
             phase: 0.0,
+            wheel_phase: 0.0,
+            breeze_phase: 0.0,
             hum_phase: 0.0,
             noise: 0x6d2b_79f5,
             low: 0.0,
@@ -148,7 +152,7 @@ impl Mixer {
             let wheel = train
                 * 0.66
                 * (speed / 9.0).min(1.0)
-                * (self.low * 0.46 + (self.phase * TAU * 51.7).sin() * 0.042)
+                * (self.low * 0.46 + (self.wheel_phase * TAU).sin() * 0.042)
                 * beat.powi(3);
             let hum = (self.hum_phase * TAU).sin();
             let carriage_hum = train * hum * 0.014;
@@ -170,11 +174,12 @@ impl Mixer {
                     StationCue::Release => (0.74, (white - self.air) * 0.22 + self.air * 0.26),
                     StationCue::Latch => (0.14, hum * 0.28 + white * 0.17),
                 };
-                door = value * (1. - age / duration).max(0.).powi(2);
+                let attack = (age / 0.012).min(1.);
+                door = value * attack * (1. - age / duration).max(0.).powi(2);
                 self.cue = (age < duration).then_some((kind, age + 1. / self.sample_rate));
             }
             let breeze =
-                self.low * (0.66 + (self.phase * TAU * 0.052).sin() * 0.22) * (0.18 + wind * 0.46);
+                self.low * (0.66 + (self.breeze_phase * TAU).sin() * 0.22) * (0.18 + wind * 0.46);
             let sample =
                 ((door + transfers + location + wheel + carriage_hum + rain_sample + breeze)
                     * self.gain
@@ -183,7 +188,11 @@ impl Mixer {
             for value in frame {
                 *value = sample;
             }
-            self.phase = (self.phase + cadence / self.sample_rate).fract();
+            // Non-integer harmonics must not restart at every wheel beat.
+            let cycles = cadence / self.sample_rate;
+            self.phase = (self.phase + cycles).fract();
+            self.wheel_phase = (self.wheel_phase + cycles * 51.7).fract();
+            self.breeze_phase = (self.breeze_phase + cycles * 0.052).fract();
             self.hum_phase = (self.hum_phase + 67.0 / self.sample_rate).fract();
         }
     }
@@ -631,4 +640,23 @@ fn transferring_away_cancels_pending_station_sounds() {
     mixer.begin_block(&audio.controls);
     assert!(mixer.cue.is_none());
     assert_eq!(audio.controls.pop(), None);
+}
+
+#[test]
+fn wheel_wrap_and_station_attack_are_continuous() {
+    let mut mixer = Mixer::new(48000);
+    mixer.gain = 1.;
+    mixer.voices[0] = 1.;
+    let sample = |mut m: Mixer| {
+        let mut out = [0.];
+        m.render(&mut out, 1, Mode::Train, 0., 0., 14., 1., true);
+        out[0]
+    };
+    let reference = sample(mixer.clone());
+    mixer.phase = 0.999999;
+    assert!((sample(mixer.clone()) - reference).abs() < 0.00001);
+    for kind in [StationCue::Release, StationCue::Latch] {
+        mixer.cue = Some((kind, 0.));
+        assert!((sample(mixer.clone()) - reference).abs() < 0.00001);
+    }
 }
