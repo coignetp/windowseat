@@ -292,8 +292,18 @@ pub fn poles(
         }
         let half_arm = (4.0 * scale).round().max(5.0) as i32;
         let shaft = (0.72 * scale).round().max(2.0) as i32;
-        c.rect(x - shaft / 2, y, shaft, ground - y + 1, dark);
-        c.rect(x + shaft / 2, y + 4, 1, ground - y - 3, top);
+        // Defocus the near bank through the glass. Keep the centre darker
+        // than the edges without wiping out the shoreline behind each pole.
+        if view.broadside && matches!(camera, Camera::Window | Camera::Carriage) {
+            for row in y..=ground.min(crate::pixels::HEIGHT - 1) {
+                c.blend(x - 1, row, dark, 0.38);
+                c.blend(x, row, dark, 0.78);
+                c.blend(x + 1, row, top, 0.38);
+            }
+        } else {
+            c.rect(x - shaft / 2, y, shaft, ground - y + 1, dark);
+            c.rect(x + shaft / 2, y + 4, 1, ground - y - 3, top);
+        }
         c.rect(x - half_arm, y + 3, half_arm * 2, 2, dark);
         c.rect(x - half_arm + 2, y + 8, half_arm * 2 - 4, 1, top);
         for dx in [-half_arm + 2, 0, half_arm - 2] {
@@ -365,6 +375,30 @@ mod tests {
         ridges(&mut a, &scene.district, 420.0, 420.0, scene.light);
         ridges(&mut b, &scene.district, 420.0, 420.0, scene.light);
         assert_eq!(a.pixels, b.pixels);
+    }
+
+    #[test]
+    fn bay_remains_visible_through_passing_poles() {
+        for camera in [Camera::Window, Camera::Carriage] {
+            let ride = Ride {
+                camera, seed: 1984, elapsed: 410.741, region: Region::Komorebi,
+                ..Ride::default()
+            };
+            let mut world = World::new(ride.seed, ride.region);
+            let scene = Scene::sample(&mut world, &ride);
+            let view = View::new(scene.pose, Mode::Train, camera, &scene.district);
+            let mut a = Canvas::new();
+            let mut b = Canvas::new();
+            b.pixels.fill([255; 3]);
+            for canvas in [&mut a, &mut b] {
+                poles(canvas, &scene.catenary_poles, &scene.district, &view, scene.light, camera);
+            }
+            let x = scene.catenary_poles.iter().map(|p| view.track_x(p.point.x))
+                .find(|x| (86..394).contains(x)).unwrap();
+            let i = (165 * WIDTH + x) as usize;
+            let transmitted = b.pixels[i][0] - a.pixels[i][0];
+            assert!((45..65).contains(&transmitted));
+        }
     }
 
     #[test]
