@@ -101,7 +101,7 @@ Weather IDs, climate eligibility, transition duration, precipitation, visibility
 
 ## Development
 
-Run the Rust checks with `cargo test --locked`. `tests/release.sh` builds and installs the CLI in a temporary directory, runs the terminal interaction checks, and simulates a journey. See the [roadmap](PLAN.md) for planned visual improvements.
+Run the Rust checks with `cargo test --locked`. `tests/release.sh` builds and installs the CLI in a temporary directory, runs the terminal interaction checks, and simulates a journey. See the [roadmap](PLAN.md) for planned improvements to the scenery, camera work and sound of the train ride.
 
 The renderer uses authored pixel-art sprites over seeded world coordinates. A shared scene feeds each camera, so rolling shore hills, occasional arched water bridges, roads, platforms, traffic and animation stay aligned as the view changes. The browser build exposes the renderer through a small WebAssembly interface; terminal input, audio and persistence remain part of the native application. See [RENDERERS.md](RENDERERS.md) for the scene boundary and diagnostic renderer.
 

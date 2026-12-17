@@ -1,158 +1,276 @@
-# Windowseat development roadmap
+# Windowseat roadmap · A long, quiet ride
 
-**Start by making Cyberpunk selectable in the browser.** The Rust engine already supports four worlds. The browser menu still has three, so pressing G skips Cyberpunk. Fix that visible gap first, then make the next world easier to add by giving the catalog, simulation and presentation code clear owners.
+Start the train, settle into a window seat and let the landscape unfold.
+A stand of cedars slips past. Beyond it, fishing boats sit almost still
+on the bay. The train slows beside a small platform, waits a while and
+rolls on into the rain.
 
-The next player-facing goals are a station stop you can recognize by sound and a city journey with a distinct canal crossing and market arrival. Use those improvements to exercise the shared engine. Defer a fifth world until adding content no longer requires keeping independent lists in sync.
+**The release test is a relaxing half hour without touching the controls.**
+The ride should reward someone watching closely and feel comfortable
+at the edge of their attention. Keep it endless, silent by default and
+free of prompts. Every milestone should improve the view or the sound
+from aboard the train.
 
-## Starting point
+## First delivery · One complete ride to the first stop
 
-At revision `e6c1dd7`, generation 3, the following work is already in place.
-
-| Area | What works | What still needs attention |
-| --- | --- | --- |
-| Worlds | Komorebi, Alpine, Nordlys and Cyberpunk have Rust presets, native cycling and review sequences. | The README and HTML menu omit Cyberpunk. Rust, HTML and Python repeat world lists. |
-| Views | Native rendering supports window, carriage, landscape, driver, exterior and director. | The WebAssembly adapter and browser menu expose window, carriage, driver and exterior. |
-| Engine | Both entry points use the same Rust source files. A sampled scene feeds pixel art and diagnostics. | The binary and library each declare core modules. A change to shared code can require two sets of wiring and tests. |
-| Audio | A persistent CPAL mixer follows speed, mode, wind, precipitation and volume. Playback starts silent. | Scheduled cues, shelter acoustics, transfer transitions and device latency still need work. |
-| Art | Regional stations, lighting, city towers, flying taxis and wet neon accents exist. | Review motion across cameras, locate the canal reveal and refine the market foreground. |
-
-## Delivery order
-
-| Milestone | First reviewable change | Dependency |
-| --- | --- | --- |
-| 1. Restore browser access | Select and cycle through all four worlds | Can ship immediately |
-| 2. Unify the catalog | Generate browser choices and test native ordering from Rust | Pin existing IDs in milestone 1 |
-| 3. Share the engine | Run one replay through library and native entry points | Capture reference cases before moving code |
-| 4. Make stops audible | Play one door release at a scheduled arrival | Requires a tested journey event source |
-| 5. Finish the city journey | Reproduce and review one canal crossing | Scouting can begin immediately. Use the shared scene for new objects |
-| 6. Prove extensibility | Add one regional detail through the documented workflow | Use findings from the city and sound work |
-
-Keep structural moves and intentional changes to the ride in separate pull requests. A contributor should be able to review a refactor by replaying the same journey before and after it.
-
-## 1. Restore browser access and pin compatibility
-
-- [ ] Add Cyberpunk with value 3 to `web/index.html`. Update the README introduction, G shortcut and browser instructions. Describe the four current browser views accurately.
-- [ ] Build the viewer with `./scripts/build-wasm.sh` after installing the `wasm32-unknown-unknown` target. Serve `target/wasm` over HTTP. Select Cyberpunk directly, pause, change worlds and cycle with G through the wrap back to Komorebi. Confirm each change redraws while paused and preserves seed and elapsed time.
-- [ ] Add a regression test that checks the HTML option values against the Rust browser mapping. Verify the selected region in the engine as well as the menu text. A stale menu must fail the test.
-- [ ] Record the existing numeric contracts before changing the adapter. World IDs 0–3 mean Komorebi, Alpine, Nordlys and Cyberpunk. Camera IDs 0–3 mean window, carriage, driver and exterior. Preserve the existing handling of invalid input in a separate test.
-
-**Complete when** a fresh browser build can show the market skyline, G visits every world once per cycle and removing one option causes a test failure.
-
-## 2. Give presets one source of truth
-
-- [ ] Extend the preset definitions in `src/presets.rs` with ordered iteration, display labels and explicit browser IDs. Keep the existing CLI spellings and serialized names. Make browser ordering independent of enum declaration order.
-- [ ] Use the ordered regions in `Ride` cycling in `src/simulation.rs` and derive the world list in `src/cli.rs` help. Keep the existing behavior that resets manual exploration on a world change.
-- [ ] Replace the local string arrays in `BrowserEngine::frame` in `src/lib.rs` with typed lookups. Append landscape and director as IDs 4 and 5 after checking projection and dissolves at 480×270.
-- [ ] Have a small native build helper emit the catalog as JSON. Let `scripts/build-wasm.sh` embed it in the generated HTML and let `tests/review_sequences.py` read the same output. Keep the browser distribution to two files. Fail the build on duplicate IDs, missing labels or a missing template marker.
-- [ ] Replace the temporary HTML parity test with a check of the built viewer. Keep an independent expected mapping for existing IDs so a coordinated accidental reorder still fails.
-
-**Complete when** every preset round-trips through parsing and display, all worlds survive native save and reload, and the review tool and browser discover a new test entry without edits to Python or JavaScript. Document any intentionally unsupported views.
-
-## 3. Make the shared engine easier to change
-
-### Capture behavior before moving modules
-
-- [ ] Extend the existing checks in `src/checks/` with a small table of journeys covering each world, a chunk boundary, a stop, a camera dissolve and a manual transfer. Use seed 1984 for review and 1985 to catch assumptions tied to one route.
-- [ ] For each case compare direct seek, forward playback and save/reload where supported. Record route position, schedule, accepted feature keys, ground or water anchors and camera cue. Compare identical native frames within the same build environment. Use scene values for cross-platform comparisons.
-- [ ] Preserve the distinction between shared moments and saved sessions. The CLI currently requires the exact generation. Persistence upgrades supported older saves and rejects zero or future generations. Add fixtures for each path before touching either format.
-
-### Move one responsibility at a time
-
-| Owner | Responsibility | First extraction |
-| --- | --- | --- |
-| Library | Ride state, advancing time, sampling and rendering | Expose a narrow API around the existing `Ride`, `Engine`, `Scene` and `Renderer`. Move the browser adapter into its own module. |
-| Native binary | CLI, terminal input, persistence, CPAL and Kitty output | Import the library API from `src/main.rs`. Remove duplicate module declarations as callers migrate. |
-| World generation | Seeded geography, station schedule, placement and stable identities | Extract the Cyberpunk lot rules from `World::chunk` into a focused function with explicit inputs. Preserve candidate order and random draws. |
-| Scene sampling | Resolve placement, terrain support, weather and animation once per journey instant | Reuse sampled shelter and station data across views and audio. Keep device handles out of the scene. |
-| Presentation | Projection, palette, sprites, diagnostic overlays and audio synthesis | Split city facade drawing from shared sprite primitives. Keep the diagnostic renderer usable for inspecting anchors. |
-
-Follow [the renderer contract](RENDERERS.md). A new physical object gets its identity and position before projection. A camera can simplify its appearance at a distance. It cannot move it to improve the composition. Both sides of a director dissolve must observe the same sampled instant.
-
-- [ ] Move shared tests to the library and keep terminal, save-file and device tests with the binary. Check test coverage by behavior as duplicate executions disappear.
-- [ ] Build native and WebAssembly targets after each extraction. Keep native dependencies behind the existing Cargo target boundary. Narrow the library-wide dead-code allowance once ownership is clear.
-- [ ] Keep generation 3 stable during refactors. For a deliberate change to seeded layout or schedules, document the replay impact, decide whether to bump `GENERATION` and supply migration and rejection tests before merging.
-
-**Complete when** the binary consumes the library, a shared simulation change needs one implementation and one set of core tests, and the reference journeys retain their schedules, anchors and expected images.
-
-## 4. Make the journey audible
-
-Start with the existing mixer in `src/audio.rs`. Use Komorebi, seed 1984, starting at 14:30. Listen from 539.5 to 595 elapsed seconds in clear weather and drizzle at equal volume. The train reaches Hinode Harbor around 541 seconds and leaves around 579 seconds.
-
-- [ ] Derive scheduled events from the interval between consecutive journey times. Begin with a single door release. Identify an occurrence by journey, stop, visit and cue type. A slow update should deliver crossed events once. A seek, reload or world change should discard stale events and reconstruct continuous sounds.
-- [ ] Pass continuous controls and a bounded queue of timed cues to the audio callback. Keep file access, allocation and blocking waits out of the callback. Count dropped events and underruns. Prioritize station cues over incidental ambience when capacity is exhausted.
-- [ ] Add brake friction during deceleration and a latch before scheduled departure. Verify that an unscheduled halt produces neither door cue. Check wheel spacing against distance at different playback speeds and preserve quiet carriage ambience at rest.
-- [ ] Blend exterior rain into roof taps using sampled cover. Add bridge resonance and market traffic with distance falloff. Crossfade to footsteps, tire noise and hull wash on transfers. Give sound variation independent seeded inputs so an extra voice cannot change scenery.
-- [ ] Render isolated layers and the full mix into test buffers at 15, 30 and 60 simulation updates per second. Compare cue counts and onset times, inspect peaks and listen across a minute of steady motion. Switch cameras during arrival and pause just before departure.
-- [ ] Exercise M, volume, pause, quit and device failure in native smoke tests. Verify unattended simulation, PNG export and default silent playback never open a device. Keep browser audio outside this milestone.
-
-**Complete when** a listener can distinguish braking, dwell and departure without watching, a dissolve never duplicates a cue and mute leaves no queued sound on resume. Measure response during a busy approach and dissolve against a proposed 100 ms target. Report the device, buffer size, latency and underruns separately from offline mixer results.
-
-## 5. Finish one Cyberpunk journey
-
-### Locate the views before adding detail
-
-- [ ] Review the route in daylight with the diagnostic map and landscape camera. Pin the entry, widest view and exit of a real water crossing. Tenjin Canal is a station name and does not establish where water is visible. If the route lacks a clear crossing, record the obstruction and scope a generation change separately.
-- [ ] Add the three pins and the Market Station approach to the sequence review tool. Store elapsed seconds, seed, generation, clock, weather, camera and resolution. Scout seed 1985 independently.
-- [ ] Inspect the sequence from low workshops through apartment blocks to an open skyline and covered shops. Use [the world art plan](WORLD_ART_PLAN.md) for regional direction. Preserve the city’s current exclusion of vegetation, road cars and boats unless the design changes explicitly.
-
-### Improve one shot per change
-
-| Shot | Change | Review criterion |
-| --- | --- | --- |
-| Residential approach | Vary roof profiles and group lit rooms by stable building and floor keys. Reduce distant window detail. | Windows stay attached across seeks and camera changes. Towers remain distinct in daylight. |
-| Canal opening | Break reflections into vertical bands on exposed water. Check occlusion against bridge supports and banks. | Water reads clearly in motion and highlights stop at solid surfaces. |
-| Market arrival | Add awnings, vents and sparse violet, magenta and amber signs. Keep a clear strip around the station name. | The sign and signals remain legible at 320×180. Covered paving stays dry. |
-| Departure | Check taxi paths, crowds and the transition out of dense lots. Bound nearby lights and sound sources. | No abrupt appearance at chunk edges, clipping through roofs or repeated sound bursts. |
-
-**Complete when** reviewers have watched moving clips in all six native views and each supported browser view, checked clear daylight and rainy night, and compared cost with Komorebi on the same machine. Resolve reproducible regressions before adding districts.
-
-## 6. Make the next contribution routine
-
-Use the following checklist for a real change, then revise it wherever the contributor had to discover an undocumented dependency.
-
-| To add | Start here | Evidence to include |
-| --- | --- | --- |
-| A world | Register the preset, define geography, station names, weather and art choices, then implement placement rules. | Selection, cycling, save/replay, two seeds, a daylight silhouette and a busy night benchmark |
-| A physical prop | Assign a stable key in generation, check spacing and terrain, sample its pose, then draw it. | Diagnostic anchor, edge-of-chunk continuity and two camera views |
-| A visual effect | Read sampled weather, material and time. Keep shading in presentation. | Matched on/off clips, pause and seek checks, cost at both resolutions |
-| A camera | Define projection and framing, register controls and browser availability, then check director transitions. | Same scene anchors before and after switching, including a dissolve |
-| A sound | Choose a continuous parameter or scheduled event, then add a mixer voice. | Offline waveform checks, a listening sample and seek behavior |
-
-- [ ] Pin opening, widest point and exit for a Komorebi bay, Alpine lake and Nordlys headland. Use nearby equivalents where geography differs. Review landscape and driver motion on two seeds per world.
-- [ ] Try one optional shelter drip as a small extension. Derive phase from shelter identity and journey time. Stop at paving, finish an active fall as rain eases and emit nothing in clear weather. Use the flag attachment tests in `src/checks/continuity.rs` as a model. Deliberately offset the anchor to prove the test catches drift.
-- [ ] Keep the drip only if matched clips improve rain readability. Record the extension steps in contributor documentation even if the effect is dropped. Introduce a shared abstraction only when two implemented features need the same behavior.
-
-## Verification and release
-
-### Reproduce the reference run
-
-Run from the repository root. The timeline reports Market Station arrival at 00:09:01 and departure at 00:09:39. The 90-frame benchmark covers about three seconds of the approach at 30 simulation steps per second.
+Use generation 3, Komorebi, seed 1984, Window, clear weather and a
+09:00 start. Watch from launch through the first departure after arrival.
+Listen to nothing on this pass. Write down the first moment you want to
+look away and what drew your attention. Replay that moment in Carriage
+and Landscape to distinguish a window framing issue from a problem
+with the landscape itself.
 
 ```sh
 cargo build --release --locked
-bin=./target/release/windowseat
 mkdir -p target/plan-review
-"$bin" --no-save --world cyberpunk --generation 3 --seed 1984 --time 17:30 --weather rain --simulate 00:22:00 --timeline
-"$bin" --no-save --world cyberpunk --generation 3 --seed 1984 --time 17:30 --weather rain --at 539.5 --camera window --resolution 480x270 --export target/plan-review/market-window.png
-"$bin" --no-save --world cyberpunk --generation 3 --seed 1984 --time 17:30 --weather rain --at 539.5 --camera driver --resolution 480x270 --benchmark 90
+bin=target/release/windowseat
+"$bin" --no-save --generation 3 --seed 1984 --world komorebi --time 09:00 --weather clear --camera window
 ```
 
-For the daylight skyline use `--time 09:00 --weather clear --at 420 --camera landscape` and a different export path. For matched Komorebi daylight stops, use 560 seconds with a 06:00 start and 1240 seconds with a 01:28 start. Both show 09:44 local time. Recheck the timeline whenever the seed or generation changes.
+For a quick comparison, capture the same water opening through the
+window and on the diagnostic map. Repeat at 480x270 for browser scale.
 
-### Match checks to the change
+```sh
+"$bin" --no-save --generation 3 --seed 1984 --world komorebi --time 09:00 --weather clear --camera window --at 410.741 --resolution 320x180 --export target/plan-review/window.png
+"$bin" --no-save --generation 3 --seed 1984 --world komorebi --time 09:00 --weather clear --camera window --at 410.741 --resolution 320x180 --diagnostic --export target/plan-review/map.png
+```
 
-| Scope | Checks |
-| --- | --- |
-| Every implementation change | Run `cargo test --locked` and build the release binary. Add a focused regression test that fails before the fix. |
-| Rendering or generation | Run `python3 tests/review_sequences.py --output target/plan-review`. Inspect flagged frames and moving clips. Check 320×180 and 480×270 separately. |
-| Terminal, input or sound | Run `python3 tests/pty_smoke.py` against the fresh release build. Verify real Ghostty playback and audio hardware separately. |
-| Shared engine or browser | Run `./scripts/build-wasm.sh` and smoke-test the served viewer. Check controls, pause, seed changes and memory stability during repeated switches. |
-| Release candidate | Run `bash tests/release.sh` for locked tests, temporary installation, terminal smoke checks and a 30-minute simulated journey. Repeat the browser and listening checks for affected features. |
+Deliver a timestamped baseline, one focused fix for the most distracting
+repeatable issue, a regression check and matching before/after clips.
+Replay the whole leg after the fix. If a clip looks better but the ride
+feels busier, keep the quieter version. Use the same process for the
+remaining milestones, in order.
 
-### Decide whether to ship
+## 1. Make the window seat comfortable
 
-Run the benchmark three times per world before and after a performance-sensitive change. Keep hardware, build profile, camera, clock, weather, resolution and elapsed time fixed. Compare median run p95 generation time, encoding time and peak RSS. The benchmark writes to `/dev/null`, so measure terminal delivery, browser frame pacing and audio underruns separately.
+Start with one uninterrupted leg in Komorebi, from one platform to the
+next. Use Window view at normal speed with the HUD hidden and sound off.
+Get this ride right before changing Director or adding scenery elsewhere.
 
-Historical context at `b82e465` puts rainy driver generation p95 at 5.22 ms for Cyberpunk and 4.95 ms for Komorebi. Use fresh local comparisons for decisions. As an initial review threshold, investigate a repeatable increase above 10% in p95 or peak memory. Record the cause and trade-off before accepting it. Treat broken replays, missing controls and unexpected device startup as release blockers.
+- [ ] Record seed 1984 in Ghostty and the browser. Log the timestamps
+  where a passing object fills the window, a distant edge shimmers,
+  motion stutters or a landmark disappears before it can be recognized.
+  Keep a second recording with seed 1985 to check the fixes.
+- [ ] Steady the horizon and window frame. Watch near posts, roofs
+  and distant slopes together through acceleration, cruising and braking.
+  Fix visible jumps while preserving the different speeds of each layer.
+- [ ] Break up runs of close trees and poles that produce a flashing
+  rhythm. Leave enough uninterrupted space to follow a distant subject.
+  Check the same stretch in Carriage view.
+- [ ] Review the first minute from a fresh launch on both platforms.
+  Keep controls discoverable without leaving instructions over the view.
 
-Keep generated captures in `target/plan-review/`. Put durable evidence in the change description with the revision, replay command, expected result, observed result, before/after artifacts and remaining defects. Link each unresolved issue to the shortest reproducing sequence. When a milestone ships, update the starting point and move its evidence into the release notes.
+### Diagnose the motion before changing the art
+
+| Symptom | First comparison | Where to investigate |
+| --- | --- | --- |
+| The whole image hesitates | Replay exported frames at even intervals and compare with live playback | Native generation, encoding and writes in `src/terminal.rs`, or browser animation intervals and canvas drawing |
+| A sign slides against the platform | Track its base relative to the paving in side and cab views | Terrain rays, sprite projection and rounding in `src/projection.rs` |
+| The horizon ticks during smooth travel | Follow one distant ridge across a district boundary | Panorama travel and layer offsets in `src/landscape.rs` |
+| Close objects flash across the glass | Compare the map with Window and Carriage at the same instant | Object spacing in `src/world.rs`, then cropping and contrast in `src/views.rs` |
+
+For each failure capture five seconds on either side. Check normal speed
+first, then step through frames. Separate intentional pixel steps from
+direction reversals or one-frame disappearances. During dwell, compare
+fixed anchors such as the sign base and roof corners while allowing rain,
+clouds and other trains to move.
+
+Add a focused test at the failing time. Compare a direct seek with
+continuous playback and a repeat after leaving and revisiting the area.
+Preserve the [renderer boundary](RENDERERS.md). A camera may change how
+an object is drawn. Object placement belongs to the shared world.
+
+**Ready when** the whole leg plays smoothly at normal speed, the bay
+stays visible long enough to follow its shoreline, and the train comes
+to rest without the scenery creeping past the window.
+
+## 2. Give every route a rhythm
+
+Compose one memorable stretch per world. Let enclosed sections build
+toward an opening, hold the view, then leave a quiet stretch before
+the next point of interest.
+
+| World | Approach | View to linger on | Arrival |
+| --- | --- | --- | --- |
+| Komorebi | Cedar slopes and rice fields | A bright bay beyond tiled roofs | A timber shelter by the fishing village |
+| Alpine | A dark stand of firs | A glacial lake below the viaduct | A pitched roof at the meadow edge |
+| Nordlys | Low pines along the shore | A long fjord beneath the headland | Warm windows at the harbor |
+| Cyberpunk | Workshops and apartment blocks | A canal reflecting the skyline | The covered platform at Market Station |
+
+- [ ] Map the views against journey time. Tune gaps in the foreground,
+  contrast at the horizon and the spacing of landmarks. Keep some
+  stretches almost empty so the eye can rest.
+- [ ] Give stations a gradual approach and departure. During the stop,
+  let small movements such as rain on paving carry the scene. Keep the
+  sign readable and the platform still.
+- [ ] Watch two consecutive legs per world on both seeds. Mark repeated
+  arrangements and blocked views. Vary placement where the scenery
+  starts to feel like a short loop.
+
+### Scenes to inspect
+
+Use the [water fixtures](tests/water_pins.json) as scouting points.
+Times are elapsed seconds. The widest sample was measured in Landscape.
+Locate the best Window view separately and record its start and end.
+
+| World | Seed 1984 interval | Widest 1984 / 1985 | Question for the window seat |
+| --- | --- | --- | --- |
+| Komorebi | 401.878–425.513 | 410.741 / 415.791 | Can you follow the far shore between bridge supports? |
+| Alpine | 676.711–804.270 | 783.010 / 191.430 | Does the far ridge stay distinct from the lake throughout the long opening? |
+| Nordlys | 911.028–935.160 | 933.149 / 248.199 | Is there time to see the headland before the trees return? |
+| Cyberpunk | 2318.108–2341.602 | 2337.687 / 1619.709 | Does the canal become visible after the passing train clears? |
+
+Inspect entry, center, widest sample and exit. In Cyberpunk, compare
+2329.855 with 2337.687. The railway follows the bank. Preserve the
+passing train and look for a clear view after it passes. Review Market
+Station separately at 539.5, 560 and 579 seconds. This canal scene
+falls outside the first half hour and needs its own playback check.
+
+**Ready when** each world has a recorded stretch where the main subject
+can be followed from the window for at least five consecutive seconds.
+Use this as a first design target. Allow thin poles to pass through the
+view. Track longer obstructions and review the surrounding minute for
+repetitive gaps. Confirm that edits leave station times and object
+positions unchanged, or isolate any placement change for replay review.
+
+## 3. Let light and weather change slowly
+
+- [ ] Watch a clear afternoon turn to dusk, then repeat in poor weather.
+  Smooth visible steps in sky color, distant haze and lit windows.
+- [ ] Verify the existing lamp pools against their fixtures. Keep sheltered paving
+  matte and break up reflections on exposed wet ground.
+- [ ] Review rain, snow and city lights in motion at native pixel sizes.
+  Reduce high-contrast flicker and check that distant silhouettes remain
+  legible through weather transitions.
+
+### Isolate weather from motion
+
+1. **Light only.** Hold elapsed time at 560 seconds in Komorebi. Vary
+   the starting clock through dusk with clear weather. Compare the sky,
+   the darkest roof and the gap between the lamps. Then replay a natural
+   dusk transition to catch sudden jumps between adjacent frames.
+2. **Wet surfaces.** Repeat with drizzle and rain. Check the same patch
+   beneath a lamp, beneath the shelter and beyond the platform. Inspect
+   `src/projection.rs` for surface shading and `src/atmosphere.rs` for
+   glass and falling rain. Keep the station sign readable through both.
+3. **Weather in motion.** Use the existing dusk sequence starting at
+   96 seconds and the drizzle and sleet sequences at 840 seconds.
+   Inspect snow against dark trees in Alpine and neon reflections in
+   Cyberpunk. Check both the start and end of precipitation.
+
+**Ready when** lamp highlights remain fixed to the paving as the camera
+moves, no isolated frame flashes during a transition, and a viewer can
+still follow the shoreline in poor weather. Check at 320×180 and 480×270.
+Leave small effects out if they only register during frame stepping.
+
+## 4. Make Director easy to leave running
+
+- [ ] Compare Director with the same uninterrupted Window ride. Review
+  gaps shorter than 45 seconds, where the scheduler limits filler shots. Record each switch
+  that interrupts a view, reverses motion abruptly or hides an arrival.
+- [ ] Give a shoreline or crossing time to pass before changing angles.
+  Hold a stable composition through the station stop. Skip a change
+  when the current shot already frames the scene well.
+- [ ] Check dissolves at dusk and in rain for brightness pulses and
+  double images. Keep manual views fixed until the viewer changes them.
+
+### Review the schedule in journey time
+
+- [ ] Trace `src/director.rs` for two legs per seed. Record each actual
+  camera change, shot length, triggering landmark and time until arrival.
+  Flag short shots caused by overlapping landmarks. The 45-second
+  threshold in `filler` does not guarantee a minimum for every shot.
+- [ ] Inspect the 49-second Driver lead into stations. If a new view
+  would last only a few seconds before that approach, try holding the
+  previous one. Preserve the cab view through dwell and compare the
+  first post-departure shot with the unmodified schedule.
+- [ ] Start with the dissolve sequence at 196 seconds. Sample the start,
+  midpoint and end of the current 1.2-second blend. Check that the two
+  views sample the same train position and weather. Seek into the middle,
+  pause and resume. Repeat with a wet window and a bright skyline.
+
+**Ready when** the trace explains every switch, the featured views from
+milestone 2 survive the edit, and no camera change interrupts a stop.
+Check that seeking reproduces the same composition and that selecting
+a manual view during a blend immediately returns control to the viewer.
+
+## 5. Make optional sound comfortable for a full ride
+
+- [ ] Listen at low volume with headphones and speakers. Follow the
+  wheel rhythm through braking, dwell and departure. Listen for clicks,
+  conspicuous loops and abrupt changes in volume.
+- [ ] Let rain and distant station sounds emerge as the train slows.
+  Keep occasional cues soft enough that they never demand attention.
+- [ ] Repeat the ride muted. Every arrival and change of pace should
+  still be clear from the movement outside.
+
+### Native listening session
+
+Use the [offline sample instructions](CONTRIBUTING.md#native-sound)
+before testing on hardware. Start the live comparison at 539.5 seconds
+in Komorebi with seed 1984, a 14:30 start and `--ambience`. Play clear
+and drizzle at identical volume through departure.
+
+| Moment | Listen for | Regression check |
+| --- | --- | --- |
+| Approach | Wheel pulse slows with travel while rain remains steady | Compare the same interval at 15, 30 and 60 control updates per second |
+| Dwell | Wheel layer settles to silence and each station cue sounds once | Cross a cue in one long update and several short ones |
+| Departure | Rolling sound returns gradually without a gain jump | Compare small and large audio blocks in `src/audio.rs` |
+| Interruption | No click or delayed cue after pause, mute or seek | Seek across the stop and verify pending cues are cleared |
+
+**Ready when** the complete low-volume ride has no recurring intrusive
+sound, duplicate cue or audible dropout. Record device, buffer size,
+underruns and measured latency against the existing 100 ms goal.
+Keep browser playback silent for this milestone. Offline comparisons
+cover synthesis, while listening on hardware covers actual delivery.
+
+## How to judge the result
+
+Watch at normal speed before inspecting individual frames. For each
+world, run 30 minutes unattended in Window and Director across Ghostty
+and the browser. Rotate seeds 1984 and 1985, then try a fresh seed to
+catch improvements that depend on a particular route.
+
+Record the device, view, seed and timestamps of distractions in
+[REVIEW.md](REVIEW.md). Include sustained frame pacing and the
+[open hardware and listening checks](REVIEW.md#remaining-review).
+Ask viewers which scene stayed with them and when they felt the urge
+to change the camera. Revisit recurring distractions first.
+
+Use the [contribution checks](CONTRIBUTING.md) to protect replay,
+station timing, saves and browser controls. Keep generation changes
+separate from visual tuning. Store captures under `target/plan-review/`.
+
+### Verification and release
+
+- [ ] For each visual change run `python3 tests/review_sequences.py --output target/plan-review`
+  against a fresh release build. Inspect the contact sheets and replay
+  flagged pairs using the commands in `metrics.json`. Explain changes
+  such as a passing train before treating a large pixel difference as a bug.
+- [ ] Run `cargo test --locked` and `bash tests/release.sh`. Compare
+  generation 3 timelines for both seeds in all four worlds. Confirm the
+  five manual views and Director still work after resume and direct seek.
+- [ ] Run `./scripts/build-wasm.sh` and `node tests/viewer.mjs` with
+  Node 22. Check a fresh page, a shared seed and fullscreen playback.
+  The viewer exposes seed, world and camera. Use native exports for
+  exact clock and weather comparisons.
+- [ ] Complete the unattended runs below on physical displays. Log
+  frame intervals at the median and 95th percentile, the longest stall
+  and any visible hitch. Compare the same device before and after.
+  Investigate repeated stalls even if the average frame rate is steady.
+
+| 30 minutes per world in each row | Komorebi | Alpine | Nordlys | Cyberpunk |
+| --- | --- | --- | --- | --- |
+| Ghostty · Window · muted | 1984 | 1985 | 1984 | 1985 |
+| Browser · Window · muted | 1984 | 1985 | 1984 | 1985 |
+| Ghostty · Director · ambience on | 1985 | 1984 | 1985 | 1984 |
+| Browser · Director · muted | 1985 | 1984 | 1985 | 1984 |
+
+The full matrix takes eight hours of playback. Reserve it for release.
+For a focused change, run the affected scene and one untouched control.
+For the fresh-seed check, log the seed before watching so any surprise
+can be replayed. Record skipped checks explicitly. Keep unresolved
+repeated distractions open with a timestamp and reproduction steps.
+
+Walking, driving, sailing, sharing and new worlds are outside this
+roadmap. Existing controls remain available.
