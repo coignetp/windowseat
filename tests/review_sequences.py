@@ -25,7 +25,7 @@ DAYLIGHT = ("--time", "09:00", "--weather", "clear")
 # These times bracket the seed 1984 train timeline events. Fixed cameras make
 # local continuity changes visible without director dissolves.
 SEQUENCES = (
-    ("director-dissolve", "train", "director", 196, 0.25, ()),
+    ("director-control", "train", "director", 196, 0.25, ()),
     ("viaduct-entrance", "train", "exterior", 400.5, 0.25, DAYLIGHT),
     ("dusk-weather", "train", "landscape", 96, 0.75, ()),
     ("station-window", "train", "window", 539.5, 4, DAYLIGHT),
@@ -141,7 +141,14 @@ def lighting(seconds, night=False):
             "--weather", "rain" if night else "clear")
 
 
-def shots(world):
+def shots(world, timelines):
+    for seed, events in timelines.items():
+        # The CLI reports a cut on the first whole second after it starts.
+        # Include the preceding second and the full 1.2 s dissolve.
+        cut = next(event for event in events if " · Cut to " in event)
+        h, m, s = map(int, cut.split(" · ")[0].split(":"))
+        yield seed, (f"{seed}-director-dissolve", "train", "director",
+                     max(0, h * 3600 + m * 60 + s - 1.25), 0.25, ())
     for sequence in SEQUENCES:
         yield SEED, sequence
     for seed in (1984, 1985):
@@ -273,24 +280,24 @@ def main():
         tokens = shlex.split(share)
         generation = tokens[tokens.index("--generation") + 1]
         print(f"{WORLD}, seed {SEED}, generation {generation}, tile limit {args.limit:g}/255")
-        timelines = {}
-        timeline_commands = {}
+        timelines = {world: {} for world in WORLDS}
+        routes = {}
         for world in WORLDS:
-            timeline_commands[world] = [
-                str(binary), "--no-save", "--seed", str(SEED), "--world", world,
-                "--simulate", "00:30:00", "--timeline",
-            ]
-            timelines[world] = subprocess.check_output(
-                timeline_commands[world], text=True
-            ).splitlines()
+            for seed in (SEED, 1985):
+                command = [
+                    str(binary), "--no-save", "--generation", generation,
+                    "--seed", str(seed), "--world", world, "--camera", "director",
+                    "--simulate", "00:30:00", "--timeline",
+                ]
+                events = subprocess.check_output(command, text=True).splitlines()
+                timelines[world][seed] = events
+                key = world if seed == SEED else f"{world}-{seed}"
+                routes[key] = {"replay": shlex.join(command), "events": events}
         report = {
             "worlds": list(WORLDS),
             "seed": SEED,
             "generation": int(generation),
-            "route_timelines": {
-                world: {"replay": shlex.join(timeline_commands[world]), "events": events}
-                for world, events in timelines.items()
-            },
+            "route_timelines": routes,
             "resolution": [WIDTH, HEIGHT],
             "tile_size": [TILE_WIDTH, TILE_HEIGHT],
             "tile_mean_rgb_delta_limit": args.limit,
@@ -298,19 +305,12 @@ def main():
             "sequences": [
                 review_sequence(binary, output, generation, args.limit, world, sequence, seed)
                 for world in WORLDS
-                for seed, sequence in shots(world)
+                for seed, sequence in shots(world, timelines[world])
             ],
             "journey_routes": [
-                review_route(binary, output, generation, world, timelines[world])
+                review_route(binary, output, generation, world, events, seed)
                 for world in WORLDS
-            ] + [
-                review_route(
-                    binary, output, generation, "alpine",
-                    subprocess.check_output([
-                        str(binary), "--no-save", "--seed", "1985", "--world", "alpine",
-                        "--simulate", "00:30:00", "--timeline",
-                    ], text=True).splitlines(), seed=1985,
-                )
+                for seed, events in timelines[world].items()
             ],
         }
         report_path = output / "metrics.json"

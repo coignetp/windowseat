@@ -134,3 +134,87 @@ An isolated headless Chrome run used the built viewer with a temporary
 seek hook and frame counter. All eight landscape clips drew 600–601 frames
 in ten seconds each. Midpoint screenshots were sampled. This does not
 establish frame pacing on a physical display or in Ghostty.
+
+## Quiet ride review · 2026-12-17
+
+Baseline 83503ad, generation 3, Komorebi, seed 1984, Window, clear,
+09:00, muted. These observations come from native exports and contact
+sheets. A viewer's first distraction during uninterrupted playback is
+still an open question.
+
+At 410.741 s the near pole made a dark vertical cut through the bay in
+Window, Carriage and Landscape. The same pole stays at the same track
+position. Its edges now let the scenery show through in the two glazed
+views. An opposing train enters near 412 s. At 539.5–579 s the sill
+cropped the station sign and platform. The lower Window eye now shows
+the posts down to the paving. Check the lettering at 480×270 as it is
+small at 320×180. The first arrival and departure still appear at 541
+and 579 s in the one-second timeline.
+
+Local artifacts under `target/plan-review/` include `before1984.mp4`
+and `after1984.mp4` (405.741–415.741 s) and the corresponding 1985
+clips (410.791–420.791 s), 480×270 at 30 fps. The first pair compares
+the baseline with both pole and framing changes. Use `glass1984.mp4`
+to isolate the pole change. Map and Window PNGs cover both sizes.
+
+### Window scouting
+
+The sequence reviewer samples 12 daylight frames per interval. These
+are candidate viewing windows, with thin poles and some intervening
+trees. The samples cannot exclude an obstruction between frames.
+
+| World | Seed 1984 seconds | Seed 1985 seconds |
+| --- | --- | --- |
+| Komorebi | 406–411 | 414.718–419.718 |
+| Alpine | 780.510–785.510 | 188.930–193.930 |
+| Nordlys | 930.160–935.160 | 247.126–252.126 |
+| Cyberpunk | 2335.187–2340.187 | 1617.209–1622.209 |
+
+The canal is visible under the elevated railway. Moving cars and supports
+account for large local differences in the city sheets. At 560 s the
+platform sign and shelter remain in place across clear, drizzle and rain
+samples starting at 14:15, 14:30, 14:45 and 15:00. Both sizes were
+exported. City windows and signs now fade through their dusk thresholds.
+
+### Scheduling and playback
+
+Clear 09:00 Director simulations for the eight world and seed combinations
+matched the baseline after excluding camera events and shot summaries.
+The shortest completed shot was 46 s at one-second sampling. Alpine
+1985 previously opened with 18 s in Window. It now opens in Landscape
+for 116 s. Alpine 1984 holds Landscape from 675 to 807 s across the lake.
+The default Komorebi 196 s fixture shows a steady shot. The first switch
+is logged at 116 s and the next at 208 s. The reviewer now locates the
+first switch from each Director timeline and keeps 196 s as a control.
+
+On macOS arm64, both native builds rendered the first 590 s at 30
+samples/s with `--resolution 320x180 --benchmark 17700`. Generation
+median/p95 was 3.41/4.00 ms before and 2.91/3.36 ms after, one run each
+with other checks running. The benchmark writes to /dev/null. These
+numbers measure rendering cost and do not establish Ghostty pacing.
+
+Isolated headless Chrome, Komorebi Window, default browser clock and
+weather, 480×270. Both shared seeds drew 3,600 intervals in 60 s each.
+Median/p95/maximum time between canvas writes was 16.7/17.5/17.8 ms
+for both. A fresh page picked 2793412331. A separate click check with
+that seed entered the expanded canvas fallback. Native fullscreen and
+physical presentation remain open.
+
+### Verification and remaining review
+
+Rust and release checks passed with 106 active tests, eight ignored,
+temporary installation, PTY smoke and simulation. The WASM build and
+Node 22 viewer checks passed. Replay checks cover all six camera choices
+at 410.741 s after advancing, restoring and revisiting. The final review covered 152 sequences and eight
+route sheets. All 1,144 distinct frames in flagged pairs reproduced
+byte for byte across the two replay passes. The offline
+listening test produced 48 kHz mono clear and drizzle WAVs from 535 to
+595 s. A regression checks the wheel phase boundary and station cue
+onsets. The browser stays silent.
+
+Still open are normal-speed viewing in Ghostty and on physical browser
+displays, the eight-hour release matrix, two-leg subjective reviews,
+viewer feedback, and hardware listening on headphones and speakers.
+Device buffer size, underruns and measured output latency remain unknown.
+In particular, inspect the tree runs around 192 s and the approaching
+train near 412 s in Komorebi before changing shared placement.

@@ -271,3 +271,32 @@ fn benchmark_scene_sampling() {
         });
     }
 }
+
+#[test]
+fn bay_replays_after_advancing_resuming_and_revisiting() {
+    for camera in MANUAL.into_iter().chain([Camera::Director]) {
+        let mut ride = Ride {
+            seed: 1984,
+            region: Region::Komorebi,
+            minutes: 540.0,
+            weather: Weather::Clear,
+            elapsed: 410.741,
+            camera,
+            ..Ride::default()
+        };
+        let direct = frame(&mut Renderer::new(&ride, false), &ride);
+        let saved = serde_json::to_string(&ride).unwrap();
+        let mut renderer = Renderer::new(&ride, true);
+        for offset in (1..=3).rev() {
+            ride.elapsed = 410.741 - f64::from(offset) / 30.0;
+            frame(&mut renderer, &ride);
+        }
+        ride.elapsed = 410.741;
+        assert!(frame(&mut renderer, &ride) == direct, "playback {camera}");
+        ride.elapsed = 1800.0;
+        frame(&mut renderer, &ride);
+        ride = serde_json::from_str(&saved).unwrap();
+        assert!(frame(&mut renderer, &ride) == direct, "revisit {camera}");
+        assert!(frame(&mut Renderer::new(&ride, true), &ride) == direct, "resume {camera}");
+    }
+}
