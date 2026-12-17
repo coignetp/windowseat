@@ -218,3 +218,45 @@ viewer feedback, and hardware listening on headphones and speakers.
 Device buffer size, underruns and measured output latency remain unknown.
 In particular, inspect the tree runs around 192 s and the approaching
 train near 412 s in Komorebi before changing shared placement.
+
+## Second quiet ride pass · 2026-12-17
+
+Baseline 52118a6. Komorebi 1984 at 192 s showed repeated round crowns.
+Narrow cedars now appear among them using stable tree keys. No lots,
+anchors or collision bounds changed. At 560 s, downsampling previously
+removed strokes from Hinode Harbor. The sign now fills each letter cell
+and preserves the 3×5 glyphs at 320×180 across all nine sampling offsets.
+Station names remain small. Check readability at normal viewing distance.
+
+Rain and snow now have independent trajectories through sleet. The
+previous storm started with a 28% tint over the full frame. The first
+frame now has zero lightning tint and the glow peaks at 8% after 0.45 s.
+See `target/plan-review/iteration/` for matched 480×270, 30 fps clips.
+The prefixes `base-` and `weather-` identify the two builds. Each file
+has 300 frames. Woods spans 187–197 s, stop 536–546 s, storm 0–10 s
+and Alpine sleet 835–845 s. The remaining clips use Komorebi.
+
+Director traces covered 24 half-hour simulations across all four worlds,
+seeds 1984, 1985 and 2793412331, automatic weather at the default clock
+and clear weather from 09:00. Sampled camera switches and route events
+matched the baseline. The shortest completed shot was 45.498 s in
+Nordlys on the third seed. Default Komorebi 1984 changes to Window
+for woods at 207.907 s, Exterior for the bridge at 382.878 s and Driver
+at 491.105 s, exactly 49 seconds before arrival.
+
+The sequence reviewer produced 160 sequences and eight route sheets.
+All 1,215 distinct frames in flagged pairs reproduced byte for byte.
+The release checks passed offline using cached dependencies after an
+index timeout. Rust reported 112 passed and eight ignored. WASM and
+Node 22 viewer checks passed.
+
+| Local delivery sample | Intervals | Median ms | p95 ms | Max ms | Journey s at max |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| PTY 640×360 output, Komorebi 1984 Window from 187 s | 300 | 33.31 | 37.77 | 43.71 | 193.934 |
+| Headless Chrome, Komorebi 1984 Window | 600 | 16.7 | 17.5 | 20.0 | 8.033 |
+| Headless Chrome, Alpine 1985 Director | 600 | 16.6 | 17.6 | 19.1 | 6.591 |
+
+The native sample used an 80×24 pseudo-terminal with 640×384 pixels.
+Chrome used the built 480×270 canvas. These brief software measurements
+leave the physical display, sustained playback and audio checks open.
+See [ride pacing](CONTRIBUTING.md#ride-pacing) for reproduction steps.

@@ -23,7 +23,7 @@ LEAVE = b"\x1b[?1049l"
 GRAPHICS_QUERY = b"\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[c"
 
 
-def run(state, interruption=False, exploration=False, obstacle=False, yielding=False, graphics=None, seed=1984):
+def run(state, interruption=False, exploration=False, obstacle=False, yielding=False, graphics=None, seed=1984, pacing=False):
     state = state.resolve()
     master, slave = pty.openpty()
 
@@ -36,6 +36,8 @@ def run(state, interruption=False, exploration=False, obstacle=False, yielding=F
 
     resize(80, 24, 640, 384)
     args = [BINARY, "--resolution", "320x180", "--state", str(state)]
+    if pacing:
+        args += ["--frames", "6", "--no-save"]
     if seed is not None:
         args += ["--seed", str(seed)]
     if exploration:
@@ -100,7 +102,11 @@ sys.exit(code)
         assert ENTER in data
         assert len(set(re.findall(rb"a=T[^;]*,i=(\d+)", data))) == 2
 
-        if interruption:
+        if pacing:
+            read_until(lambda: b"TTY_RESTORED" in data)
+            assert b"5 terminal flush intervals" in data
+            assert re.search(rb"max [0-9.]+ ms at [0-9.]+s", data)
+        elif interruption:
             pid = int(re.search(rb"APP_PID=(\d+)", data)[1])
             os.kill(pid, signal.SIGTERM)
         elif obstacle:
@@ -176,6 +182,7 @@ def check_shared_frame(state, selector):
 with TemporaryDirectory(dir="target") as folder:
     state = Path(folder) / "state.json"
     run(state, graphics=False)
+    run(state, graphics=True, pacing=True)
     run(state, graphics=True)
     cameras = json.loads(state.read_text())
     assert cameras["bookmarks"][0]["camera"] == "landscape"

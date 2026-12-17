@@ -143,7 +143,7 @@ Review
   --benchmark N                    Time CPU rendering and Kitty encoding without a terminal
   --simulate SECONDS|HH:MM:SS       Run the timed route without rendering
   --timeline                       Print camera, weather, landmark and station changes with --simulate
-  --frames N                       Play N terminal frames and report throughput
+  --frames N                       Play N terminal frames and report throughput and pacing
   --encoding raw|zlib              Default zlib
   --replacement single|double      Default double
   --uncached                       Rebuild the sky on every frame

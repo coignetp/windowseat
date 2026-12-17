@@ -150,6 +150,9 @@ pub struct Metrics {
     encoding_samples: Vec<std::time::Duration>,
     transfer_samples: Vec<std::time::Duration>,
     capture_samples: bool,
+    last_flush: Option<Instant>,
+    intervals: Vec<Duration>,
+    longest: Option<(Duration, f64)>,
 }
 
 impl Metrics {
@@ -181,7 +184,33 @@ impl Metrics {
         }
     }
 
+    // Measure delivery to the terminal, including time spent waiting for the
+    // next frame. Exclude startup and intentional pauses.
+    pub fn record_flush(&mut self, now: Instant, elapsed: f64, paused: bool) {
+        if paused || !self.capture_samples {
+            self.last_flush = None;
+            return;
+        }
+        if let Some(previous) = self.last_flush.replace(now) {
+            let interval = now.duration_since(previous);
+            self.intervals.push(interval);
+            if self.longest.is_none_or(|(longest, _)| interval > longest) {
+                self.longest = Some((interval, elapsed));
+            }
+        }
+    }
+
     pub fn print(&self, start: std::time::Instant, cpu_start: f64) {
+        if let Some((longest, elapsed)) = self.longest {
+            println!(
+                "{} terminal flush intervals · p50 {:.2} ms · p95 {:.2} ms · max {:.2} ms at {:.3}s",
+                self.intervals.len(),
+                percentile_ms(&self.intervals, 0.50),
+                percentile_ms(&self.intervals, 0.95),
+                longest.as_secs_f64() * 1000.0,
+                elapsed,
+            );
+        }
         let wall = start.elapsed().as_secs_f64().max(0.000_001);
         let n = self.frames.max(1) as f64;
         let (cpu, peak) = resources();
@@ -228,5 +257,25 @@ pub fn resources() -> (f64, u64) {
             cpu(usage.ru_utime) + cpu(usage.ru_stime),
             usage.ru_maxrss as u64 * scale,
         )
+    }
+}
+
+#[test]
+fn flush_intervals_skip_pauses_and_retain_the_worst_journey_time() {
+    let start = Instant::now();
+    for enabled in [false, true] {
+        let mut metrics = Metrics::with_samples(enabled);
+        for (ms, paused) in [(0, false), (33, false), (100, false), (101, true),
+                             (5000, false), (5032, false)] {
+            metrics.record_flush(start + Duration::from_millis(ms), ms as f64 / 1000.0, paused);
+        }
+        if enabled {
+            assert_eq!(metrics.intervals.len(), 3);
+            assert_eq!(percentile_ms(&metrics.intervals, 0.50), 33.0);
+            assert_eq!(metrics.longest, Some((Duration::from_millis(67), 0.1)));
+        } else {
+            assert!(metrics.intervals.is_empty());
+            assert!(metrics.longest.is_none());
+        }
     }
 }

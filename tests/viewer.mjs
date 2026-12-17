@@ -147,3 +147,28 @@ listeners.change();
 const frozen = pixels;
 draw(910010);
 assert.ok(Buffer.from(frozen).equals(Buffer.from(pixels)), "rapid pause rewound the ride");
+
+// Review mode measures completed draws and excludes intentional pauses.
+const reports = [];
+context.console = { ...console, info: (_, report) => reports.push(report) };
+context.location = new URL(shared + "&pacing=3");
+await load();
+const tick = now => {
+  context.performance.now = () => now;
+  draw(now);
+};
+tick(0);
+tick(16);
+listeners.pause();
+context.performance.now = () => 1016;
+listeners.pause();
+tick(1032);
+tick(1082);
+tick(1097);
+tick(1113);
+assert.equal(reports.length, 1);
+assert.deepEqual({ ...reports[0] }, {
+  count: 3, p50Ms: 16, p95Ms: 50, maxMs: 50, journeySeconds: 0.082,
+});
+await listeners.share();
+assert.ok(!new URL(shared).searchParams.has("pacing"));

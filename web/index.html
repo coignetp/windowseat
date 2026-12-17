@@ -70,6 +70,40 @@
       if (Array.from(select.options).some(option => option.value === value)) select.value = value;
     }
 
+    // Local review only. Measure completed canvas writes, with no sampling
+    // or overlay during normal playback. Report once after N intervals.
+    function measurePacing(count) {
+      if (!Number.isInteger(count) || count < 1 || count > 500000) return;
+      const intervals = new Float64Array(count);
+      let previous, index = 0, longest = -1, worstAt;
+      return () => {
+        if (paused) {
+          previous = undefined;
+          return;
+        }
+        const now = performance.now();
+        if (previous !== undefined) {
+          const interval = now - previous;
+          intervals[index++] = interval;
+          if (interval > longest) {
+            longest = interval;
+            worstAt = elapsed;
+          }
+          if (index === count) {
+            intervals.sort();
+            const percentile = p => intervals[Math.round((count - 1) * p)];
+            console.info('Windowseat canvas intervals', {
+              count, p50Ms: percentile(0.5), p95Ms: percentile(0.95),
+              maxMs: longest, journeySeconds: worstAt,
+            });
+            recordFrame = undefined;
+          }
+        }
+        previous = now;
+      };
+    }
+    let recordFrame = measurePacing(Number(params.get('pacing')));
+
     let redraw = true;
     document.addEventListener('change', () => { redraw = true; });
     seed.addEventListener('input', () => {
@@ -78,6 +112,7 @@
     });
     document.querySelector('#share').addEventListener('click', async () => {
       const url = new URL(location.href);
+      url.searchParams.delete('pacing');
       url.searchParams.set('seed', Number(seed.value) >>> 0);
       url.searchParams.set('region', region.value);
       url.searchParams.set('camera', camera.value);
@@ -123,6 +158,7 @@
     button.addEventListener('click', () => {
       paused = !paused;
       if (!paused) lastTick = performance.now();
+      else recordFrame?.();
       button.textContent = paused ? 'Resume' : 'Pause';
     });
 
@@ -158,6 +194,7 @@
             rgba[target + 3] = 255;
           }
           context.putImageData(image, 0, 0);
+          recordFrame?.();
         }
         requestAnimationFrame(draw);
       }

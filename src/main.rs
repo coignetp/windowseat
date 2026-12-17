@@ -358,7 +358,9 @@ fn ride(opt: &Options) -> Result<()> {
                 out.write_all(b"\x1b[?2026l")?;
                 out.flush()?;
             }
-            metrics.record_transfer(mark.elapsed());
+            let flushed = Instant::now();
+            metrics.record_transfer(flushed.duration_since(mark));
+            metrics.record_flush(flushed, ride.elapsed, play.paused);
             metrics.bytes += encoder.packet.len();
             metrics.frames += 1;
             old = Some(id);

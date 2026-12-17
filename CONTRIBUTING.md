@@ -72,3 +72,32 @@ done
 For hardware review start at 539.5 seconds with seed 1984, Komorebi,
 14:30 and `--ambience`. Compare clear and drizzle at equal volume.
 Record the output device, buffer frames, measured latency and underruns.
+
+## Ride pacing
+
+For a short native sample, run the following in a graphics-capable terminal.
+
+```sh
+target/release/windowseat --no-save --generation 3 --seed 1984 --world komorebi --camera window --weather clear --time 09:00 --at 187 --resolution 320x180 --frames 301
+```
+
+The report includes the median, 95th percentile and maximum interval
+between completed terminal flushes, with journey time at the end of the
+longest interval. The first draw and paused time are excluded. Use
+54,001 frames for about half an hour at 30 fps. The benchmark writes
+to a sink and omits these intervals.
+
+For the built browser page, append
+`?seed=1984&region=0&camera=0&pacing=600` and check the browser console
+for **Windowseat canvas intervals**. The optional pacing value counts
+intervals between completed canvas writes, up to 500,000. At 60 fps use
+108,000 for about half an hour. Stay in the foreground and check elapsed
+time because refresh rates vary. The measurement stops after one report
+and shared links omit the option. Neither platform measures the instant
+a physical display presents the frame.
+
+For Director, add `--camera director --simulate 1800 --timeline` to a
+native review command in place of the manual camera and frame count.
+The leading timestamp is the first simulation sample after a switch.
+Use the fractional time beside the cue reason to seek to the cut. Add
+0.6 s for the midpoint and 1.2 s for the end of a dissolve.
