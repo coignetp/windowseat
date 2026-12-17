@@ -84,10 +84,13 @@ fn scheduled(ride: &Ride, world: &World, elapsed: f64) -> (Camera, f64) {
                 } else {
                     Camera::Exterior
                 };
+                // Long shores can span several ordinary shots. Finish the
+                // dissolve before entry and keep the angle past the far bank.
+                let start = (entry - 2.0).min(center - 28.0);
                 cues.push(Cue::new(
-                    center - 28.0,
-                    center + 37.0,
-                    weather_view(center - 28.0, dry),
+                    start,
+                    (exit + 2.0).max(center + 37.0),
+                    weather_view(start, dry),
                 ));
                 lakes += 1;
             }
@@ -103,6 +106,8 @@ fn scheduled(ride: &Ride, world: &World, elapsed: f64) -> (Camera, f64) {
             }
         }
     }
+    // Reserve the entire approach even when a late landmark overlaps it.
+    cues.retain(|cue| station_approach - cue.from >= MIN_SHOT);
     cues.push(Cue::new(
         station_approach,
         train.next.arrival,
@@ -111,7 +116,13 @@ fn scheduled(ride: &Ride, world: &World, elapsed: f64) -> (Camera, f64) {
     cues.sort_by(|a, b| a.from.total_cmp(&b.from));
     let mut previous = (Camera::Driver, train.current.arrival - STATION_LEAD);
     let mut end = train.current.arrival + train.current.dwell;
-    for (index, cue) in cues.into_iter().enumerate() {
+    for (index, mut cue) in cues.into_iter().enumerate() {
+        // An overlapping cue can only start once the previous one ends.
+        // Use the actual cut for dissolve age, including right after dwell.
+        cue.from = cue.from.max(end);
+        if cue.camera != Camera::Driver && cue.to.min(station_approach) - cue.from < MIN_SHOT {
+            continue;
+        }
         if elapsed < cue.from {
             return filler(
                 ride,
@@ -174,4 +185,30 @@ fn filler(
         .find(|&camera| camera != previous.0 && camera != next)
         .unwrap_or(Camera::Window);
     (camera, cut)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::presets::{Region, Weather};
+
+    #[test]
+    fn long_lakes_keep_one_angle_from_entry_through_exit() {
+        for (seed, entry, exit) in [(1984, 676.711, 804.270), (1985, 180.087, 316.203)] {
+            let mut ride = Ride {
+                seed,
+                elapsed: entry,
+                region: Region::Alpine,
+                camera: Camera::Director,
+                weather: Weather::Clear,
+                ..Ride::default()
+            };
+            let world = World::new(seed, ride.region);
+            let camera = shot(&ride, &world);
+            while ride.elapsed <= exit {
+                assert_eq!(composition(&ride, &world), (camera, None), "{}", ride.elapsed);
+                ride.elapsed += 0.25;
+            }
+        }
+    }
 }
