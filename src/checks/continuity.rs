@@ -234,3 +234,43 @@ fn cycling_after_boarding_returns_to_the_new_world_schedule() {
         assert!(ride.navigation.is_none() && ride.transfer.is_none());
     }
 }
+
+#[test]
+fn sleet_crossover_keeps_falling_particles_on_course() {
+    let render = |snow| {
+        let mut weather = crate::weather::conditions(&Ride::default());
+        weather.rain = 0.4;
+        weather.snow = snow;
+        let mut canvas = Canvas::new();
+        atmosphere::precipitation(&mut canvas, weather, sky::Light::sunset(), 1984, 840.0);
+        canvas
+    };
+    let before = render(0.39999);
+    let after = render(0.40001);
+    assert!(before.pixels.iter().filter(|p| **p != [0; 3]).count() > 400);
+    assert!(before.pixels.iter().flatten().zip(after.pixels.iter().flatten())
+        .all(|(a, b)| a.abs_diff(*b) <= 1));
+}
+
+#[test]
+fn storm_light_has_no_launch_flash_or_single_frame_jump() {
+    let mut weather = crate::weather::conditions(&Ride {
+        weather: Weather::Storm,
+        ..Ride::default()
+    });
+    weather.rain = 0.0;
+    let mut canvas = Canvas::new();
+    let mut last = 0u8;
+    let mut peak = 0u8;
+    for frame in 0..=60 {
+        canvas.pixels.fill([0; 3]);
+        atmosphere::precipitation(&mut canvas, weather, sky::Light::sunset(), 1984,
+                                  f64::from(frame) / 30.0);
+        let level = canvas.pixels[0][2];
+        assert!(level.abs_diff(last) <= 3, "frame {frame}");
+        peak = peak.max(level);
+        last = level;
+    }
+    assert!((10..=20).contains(&peak));
+    assert_eq!(last, 0);
+}

@@ -117,60 +117,66 @@ pub fn aurora(c: &mut Canvas, light: Light, time: f64, key: u64) {
     }
 }
 
+// Fade the last few particles as density changes. Existing particles keep
+// their identities and trajectories even through a rain/snow crossover.
+fn particles(intensity: f32, capacity: u64) -> impl Iterator<Item = (u64, f32)> {
+    let count = intensity * capacity as f32;
+    (0..count.ceil() as u64).map(move |i| {
+        let opacity = smooth(f64::from(count - i as f32) / 3.0) as f32;
+        (i, intensity * opacity)
+    })
+}
+
 pub fn precipitation(c: &mut Canvas, weather: Conditions, light: Light, key: u64, time: f64) {
-    let count = (weather.rain * 295.0 + weather.snow * 180.0) as u64;
-    for i in 0..count {
-        let key = hash(key ^ i);
-        // Intensity changes density, never the phase of drops already falling.
-        let speed = if weather.snow > weather.rain { 24.0 } else { 102.0 };
-        let velocity = speed + f64::from(unit(key)) * 34.0;
-        let y = (f64::from(unit(key ^ 147)) * 270.0 + time * velocity).rem_euclid(272.0) as i32;
-        let x =
-            (f64::from(unit(key ^ 19)) * 480.0 - time * velocity * 0.39).rem_euclid(485.0) as i32;
-        let ink = mix(light.peach, rgb(0xc3cade), 0.72);
-        if weather.snow > weather.rain {
-            c.blend(x, y, ink, weather.snow * (0.30 + unit(key ^ 77) * 0.50));
-            if key & 7 == 0 {
-                c.blend(x + 1, y, ink, weather.snow * 0.44);
-            }
-        } else {
-            for dy in 0..(2 + (velocity / 36.0) as i32) {
-                c.blend(
-                    x - dy / 2,
-                    y + dy,
-                    ink,
-                    weather.rain * (0.17 + unit(key ^ 43) * 0.28),
-                );
+    let ink = mix(light.peach, rgb(0xc3cade), 0.72);
+    for (snow, intensity, capacity) in [(false, weather.rain, 295), (true, weather.snow, 180)] {
+        let seed = if snow { key ^ 0x5a07 } else { key };
+        let speed = if snow { 24.0 } else { 102.0 };
+        for (i, opacity) in particles(intensity, capacity) {
+            let id = hash(seed ^ i);
+            let velocity = speed + f64::from(unit(id)) * 34.0;
+            let y = (f64::from(unit(id ^ 147)) * 270.0 + time * velocity).rem_euclid(272.0) as i32;
+            let x = (f64::from(unit(id ^ 19)) * 480.0 - time * velocity * 0.39)
+                .rem_euclid(485.0) as i32;
+            if snow {
+                c.blend(x, y, ink, opacity * (0.30 + unit(id ^ 77) * 0.50));
+                if id & 7 == 0 {
+                    c.blend(x + 1, y, ink, opacity * 0.44);
+                }
+            } else {
+                for dy in 0..(2 + (velocity / 36.0) as i32) {
+                    c.blend(x - dy / 2, y + dy, ink, opacity * (0.17 + unit(id ^ 43) * 0.28));
+                }
             }
         }
     }
+
+    // Distant sheet lightning rises and fades without a bright launch frame.
     if weather.storm > 0.55 {
-        let strike = time.rem_euclid(37.0 + f64::from(unit(key ^ 98)) * 14.0);
-        let flash = if strike < 0.10 {
-            (0.10 - strike) as f32 * 2.8
-        } else {
-            0.0
-        };
-        if flash > 0.0 {
+        let period = 37.0 + f64::from(unit(key ^ 98)) * 14.0;
+        let age = time.rem_euclid(period);
+        let pulse = smooth(age / 0.45) * smooth((1.8 - age) / 1.35);
+        let glow = 0.08 * pulse * smooth((f64::from(weather.storm) - 0.55) / 0.45);
+        if glow > 0.0 {
             for pixel in &mut c.pixels {
-                *pixel = mix(*pixel, rgb(0xb7c0e0), flash * weather.storm);
+                *pixel = mix(*pixel, rgb(0xb7c0e0), glow as f32);
             }
         }
     }
 }
 
 pub fn glass_rain(c: &mut Canvas, weather: Conditions, light: Light, seconds: f64) {
-    for i in 0..(weather.rain * 55.0) as u64 {
+    for (i, opacity) in particles(weather.rain, 55) {
         let key = hash(i ^ 4416);
         let x = 20 + (key % 440) as i32;
         let move_y = (seconds * f64::from(2.0 + 8.0 * unit(key ^ 67))) as i64;
         let y = 18 + (((key >> 12) % 228) as i64 + move_y).rem_euclid(228) as i32;
         let ink = mix(light.water, light.sun, 0.46);
-        c.blend(x, y, ink, weather.rain * 0.58);
-        c.blend(x, y + 1, ink, weather.rain * 0.25);
+        c.blend(x, y, ink, opacity * 0.58);
+        c.blend(x, y + 1, ink, opacity * 0.25);
         if key & 3 == 0 {
             for r in 1..5 {
-                c.blend(x - r / 3, y + r, ink, weather.rain * 0.23);
+                c.blend(x - r / 3, y + r, ink, opacity * 0.23);
             }
         }
     }
