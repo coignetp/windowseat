@@ -50,16 +50,49 @@ impl Sprite {
 
     pub fn tree(self, c: &mut Canvas, region: Region, light: Light, key: u64) {
         let (base, top, leaf) = match region {
-            Region::Alpine | Region::Nordlys | Region::Komorebi => (0x253741, 0x426158, 0x68816c),
+            Region::Komorebi => (0x345044, 0x537653, 0x87a765),
+            Region::Alpine | Region::Nordlys => (0x253741, 0x426158, 0x68816c),
             Region::Cyberpunk => (0x263344, 0x36505c, 0x536d78),
         };
         let tint = |color| light.haze(mix(rgb(color), rgb(0x151d31), light.night * 0.62), 0.04);
         let (base, top, leaf) = (tint(base), tint(top), tint(leaf));
         self.rect(c, -2, -33, 3, 33, tint(0x463a43));
         self.line(c, (0, -21), (1, -3), tint(0x715450));
-        if matches!(region, Region::Alpine | Region::Nordlys)
-            || (region == Region::Komorebi && key % 3 != 0)
-        {
+        if region == Region::Komorebi {
+            // Layer broad, rounded crowns into the slender cedar silhouette.
+            // The overlapping greens give the roadside woods a softer, sunlit
+            // storybook feel while keeping the tree readable at small scale.
+            let shadow = tint(0x294338);
+            let mid = tint(0x638851);
+            let light_leaf = tint(0xa6bd70);
+            let warm_leaf = mix(light_leaf, light.sun, 0.17);
+            let canopy = [
+                (-13, -31, 8, 8), (-7, -37, 10, 9), (1, -39, 10, 9),
+                (10, -33, 8, 8), (-16, -25, 8, 7), (-7, -27, 11, 9),
+                (4, -28, 12, 9), (14, -25, 7, 7), (-11, -19, 9, 7),
+                (0, -20, 12, 8), (11, -18, 8, 7),
+            ];
+            for (index, (x, y, w, h)) in canopy.into_iter().enumerate() {
+                self.ellipse(c, x, y, w, h, if index % 3 == 0 { shadow } else { base });
+            }
+            for (x, y, w, h) in [
+                (-11, -32, 9, 7), (-3, -37, 10, 8), (6, -33, 9, 7),
+                (-13, -25, 9, 6), (-4, -28, 11, 7), (7, -26, 10, 7),
+                (-7, -20, 10, 6), (4, -20, 11, 6),
+            ] {
+                self.ellipse(c, x, y, w, h, mid);
+            }
+            for (x, y, w, h) in [
+                (-8, -35, 6, 4), (0, -38, 6, 4), (8, -32, 5, 4),
+                (-10, -27, 5, 4), (-1, -29, 6, 4), (7, -25, 6, 4),
+                (-5, -21, 5, 3), (4, -21, 6, 3),
+            ] {
+                self.ellipse(c, x, y, w, h, light_leaf);
+            }
+            for (x, y) in [(-6, -36), (2, -38), (10, -31), (-9, -27), (0, -29), (7, -24)] {
+                self.rect(c, x, y, 1, 1, warm_leaf);
+            }
+        } else if matches!(region, Region::Alpine | Region::Nordlys) {
             let slant = (key % 7) as i32 - 3;
             let peak = -43 - (key % 12) as i32;
             for step in (0..5).rev() {
@@ -121,7 +154,7 @@ impl Sprite {
         let (wall, roof) = match region {
             Region::Alpine => (0xc8ad89, 0x6b514a),
             Region::Nordlys => (0xaf6357, 0x465564),
-            Region::Komorebi => (0xbd9982, 0x5c536a),
+            Region::Komorebi => (0xd0a47c, 0x51465f),
             Region::Cyberpunk => (0x85939a, 0x465b68),
         };
         let house = |hex| light.haze(mix(rgb(hex), rgb(0x273148), light.night * 0.80), 0.22);

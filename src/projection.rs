@@ -197,7 +197,7 @@ struct GroundColors {
 impl GroundColors {
     fn new(region: Region, light: Light, weather: Conditions) -> Self {
         let natural = match region {
-            Region::Komorebi => 0x64795b,
+            Region::Komorebi => 0x5f8057,
             Region::Alpine => 0x628471,
             Region::Nordlys => 0x566e64,
             Region::Cyberpunk => 0x465b68,
@@ -219,7 +219,7 @@ impl GroundColors {
             wood: shade(0x94766b),
             soil: shade(0x756b56),
             crop: mix(
-                shade(0x7d9262),
+                shade(if region == Region::Komorebi { 0x8da75f } else { 0x7d9262 }),
                 grass,
                 0.24,
             ),
