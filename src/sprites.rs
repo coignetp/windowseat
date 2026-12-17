@@ -60,7 +60,10 @@ impl Sprite {
         let (base, top, leaf) = (tint(base), tint(top), tint(leaf));
         self.rect(c, -2, -33, 3, 33, tint(0x463a43));
         self.line(c, (0, -21), (1, -3), tint(0x715450));
-        if region == Region::Komorebi {
+        // Mix narrow cedars into the rounded crowns. Use the same silhouette
+        // in every view and keep the trunk on the shared terrain anchor.
+        let cedar = region == Region::Komorebi && unit(key ^ 0xceda) < 0.42;
+        if region == Region::Komorebi && !cedar {
             // Layer broad, rounded crowns into the slender cedar silhouette.
             // The overlapping greens give the roadside woods a softer, sunlit
             // storybook feel while keeping the tree readable at small scale.
@@ -94,7 +97,7 @@ impl Sprite {
             for (x, y) in [(-6, -36), (2, -38), (10, -31), (-9, -27), (0, -29), (7, -24)] {
                 self.rect(c, x, y, 1, 1, warm_leaf);
             }
-        } else if matches!(region, Region::Alpine | Region::Nordlys) {
+        } else if cedar || matches!(region, Region::Alpine | Region::Nordlys) {
             let windswept = region == Region::Nordlys;
             let slant = if windswept { 3 + (key % 4) as i32 } else { 0 };
             let peak = -43 - (key % 12) as i32;
@@ -608,6 +611,17 @@ impl Sprite {
 }
 
 pub fn lettering(c: &mut Canvas, x: i32, y: i32, name: &str, color: Color, scale: f32) {
+    // Fill each scaled cell. A single dot leaves broken strokes
+    // when the 480-wide canvas is sampled at 320 pixels.
+    let edge = |origin: i32, index: i32| {
+        if scale == 1.5 {
+            // Align with the 3:2 nearest-neighbour sampling grid.
+            let start = (origin * 2 + 2).div_euclid(3);
+            ((start + index) * 3).div_euclid(2)
+        } else {
+            origin + (index as f32 * scale).round() as i32
+        }
+    };
     for (i, ch) in name.chars().take(24).enumerate() {
         let bits = match ch.to_ascii_uppercase() {
             'A' => [2, 5, 7, 5, 5],
@@ -642,9 +656,12 @@ pub fn lettering(c: &mut Canvas, x: i32, y: i32, name: &str, color: Color, scale
         for (row, value) in bits.into_iter().enumerate() {
             for column in 0..3 {
                 if value & (4 >> column) != 0 {
-                    let dx = ((i as i32 * 4 + column) as f32 * scale).round() as i32;
-                    let dy = (row as f32 * scale).round() as i32;
-                    c.dot(x + dx, y + dy, color);
+                    let col = i as i32 * 4 + column;
+                    let row = row as i32;
+                    let left = edge(x, col);
+                    let top = edge(y, row);
+                    c.rect(left, top, (edge(x, col + 1) - left).max(1),
+                           (edge(y, row + 1) - top).max(1), color);
                 }
             }
         }
@@ -655,6 +672,42 @@ pub fn lettering(c: &mut Canvas, x: i32, y: i32, name: &str, color: Color, scale
 mod tests {
     use super::*;
     use crate::pixels::{HEIGHT, WIDTH};
+
+    #[test]
+    fn platform_letters_survive_browser_scale_at_every_pixel_offset() {
+        let mut reference = Canvas::new();
+        lettering(&mut reference, 0, 0, "Hinode Harbor", [255; 3], 1.0);
+        for x in 60..63 {
+            for y in 30..33 {
+                let mut canvas = Canvas::new();
+                lettering(&mut canvas, x, y, "Hinode Harbor", [255; 3], 1.5);
+                let mut scaled = Vec::new();
+                canvas.scale_into(320, 180, &mut scaled);
+                let left = (x * 2 + 2) / 3;
+                let top = (y * 2 + 2) / 3;
+                for row in 0..5 {
+                    for col in 0..52 {
+                        let i = ((top + row) * 320 + left + col) as usize * 3;
+                        assert_eq!(scaled[i], reference.pixels[(row * WIDTH + col) as usize][0]);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn komorebi_crowns_vary_at_the_same_scale() {
+        let width = |key| {
+            let mut canvas = Canvas::new();
+            Sprite::new(60, 80, 1.0).tree(&mut canvas, Region::Komorebi, Light::sunset(), key);
+            canvas.pixels.chunks(WIDTH as usize)
+                .map(|row| row.iter().filter(|pixel| **pixel != [0; 3]).count())
+                .max().unwrap()
+        };
+        let widths: Vec<_> = (0..24).map(width).collect();
+        assert!(widths.iter().any(|&w| w < 30));
+        assert!(widths.iter().any(|&w| w > 35));
+    }
 
     #[test]
     fn long_station_names_fit_and_letters_start_above_the_scale_threshold() {

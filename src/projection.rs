@@ -606,7 +606,12 @@ pub fn render(
             }
             Object::Station(index) => {
                 let name = &scene.stations[index].name;
-                Sprite::new(x, y, (scale * 0.29).clamp(0.10, 1.8)).station_sign(
+                let size = if view.broadside && scale > 3.0 {
+                    1.5
+                } else {
+                    (scale * 0.29).clamp(0.10, 1.8)
+                };
+                Sprite::new(x, y, size).station_sign(
                     c,
                     local_light,
                     name,
