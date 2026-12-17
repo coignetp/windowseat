@@ -126,6 +126,7 @@ impl District {
                 Region::Komorebi => (14.0, 12.0),
                 Region::Alpine => (10.0, 5.0),
                 Region::Nordlys => (14.0, 9.0),
+                Region::Cyberpunk => (3.0, 1.0),
             };
             let volume = base + (massif - 0.5) * broad_range + (spur - 0.5) * 4.0;
             elevation.meters += foreground * volume;
@@ -523,6 +524,7 @@ mod tests {
                 Region::Komorebi => (12.0, 22.0),
                 Region::Alpine => (7.0, 15.0),
                 Region::Nordlys => (9.0, 21.0),
+                Region::Cyberpunk => (2.0, 7.0),
             };
             assert!(
                 highest > minimum,

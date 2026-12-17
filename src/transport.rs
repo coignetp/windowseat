@@ -37,6 +37,10 @@ pub fn station(seed: u64, region: Region, number: i64) -> Station {
             ],
             ["Kai", "Nord", "Bru", "Vika", "Holm", "Dalen"],
         ),
+        Region::Cyberpunk => (
+            ["Hinode", "Neon", "Kairo", "Shin", "Mizuki", "Akari", "Tenjin", "Sora"],
+            ["Market", "Canal", "Junction", "Heights", "Arcade", "Central"],
+        ),
     };
     let key = hash(seed ^ number as u64 ^ 0x9e3f);
     let name = match (region, number) {

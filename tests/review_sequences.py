@@ -13,7 +13,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 SEED = 1984
 WORLD = "komorebi"
-WORLDS = ("komorebi", "alpine", "nordlys")
+WORLDS = ("komorebi", "alpine", "nordlys", "cyberpunk")
 WIDTH, HEIGHT = 320, 180
 TILE_WIDTH, TILE_HEIGHT = 16, 15
 COLUMNS, FRAMES, GAP = 4, 12, 4

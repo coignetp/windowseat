@@ -113,7 +113,7 @@ Usage
 
 Scenery
   --seed N                         Choose a seed for a reproducible ride
-  --world WORLD                    komorebi, alpine, nordlys
+  --world WORLD                    komorebi, alpine, nordlys, cyberpunk
   --weather WEATHER                {weather}
   --time HH:MM                     Initial local time, default 17:30
   --camera CAMERA                  window, carriage, driver, exterior

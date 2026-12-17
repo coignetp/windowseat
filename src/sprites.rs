@@ -51,6 +51,7 @@ impl Sprite {
     pub fn tree(self, c: &mut Canvas, region: Region, light: Light, key: u64) {
         let (base, top, leaf) = match region {
             Region::Alpine | Region::Nordlys | Region::Komorebi => (0x253741, 0x426158, 0x68816c),
+            Region::Cyberpunk => (0x263344, 0x36505c, 0x536d78),
         };
         let tint = |color| light.haze(mix(rgb(color), rgb(0x151d31), light.night * 0.62), 0.04);
         let (base, top, leaf) = (tint(base), tint(top), tint(leaf));
@@ -121,6 +122,7 @@ impl Sprite {
             Region::Alpine => (0xc8ad89, 0x6b514a),
             Region::Nordlys => (0xaf6357, 0x465564),
             Region::Komorebi => (0xbd9982, 0x5c536a),
+            Region::Cyberpunk => (0x85939a, 0x465b68),
         };
         let house = |hex| light.haze(mix(rgb(hex), rgb(0x273148), light.night * 0.80), 0.22);
         let wall = house(wall);
@@ -405,6 +407,7 @@ impl Sprite {
                     self.line(c, (-11, -8), (14, -8), mix(post, cap, 0.4));
                     return;
                 }
+                Region::Cyberpunk => {}
             }
         }
         for i in 0..6 {
@@ -484,6 +487,15 @@ impl Sprite {
                 }
                 self.poly(c, &[(-35, -23), (-29, -28), (23, -30), (31, -24), (30, -22)], tile);
                 self.line(c, (-30, -28), (23, -30), timber);
+                self.line(c, (-35, -23), (31, -23), beam);
+            }
+            Region::Cyberpunk => {
+                self.rect(c, -29, -24, 52, 22, beam);
+                self.rect(c, -26, -21, 46, 16, glass);
+                self.rect(c, -23, -19, 40, 2, timber);
+                self.rect(c, -23, -9, 40, 2, timber);
+                self.rect(c, 9, -21, 11, 12, mix(glass, sign, light.night * 0.62));
+                self.poly(c, &[(-35, -23), (-29, -29), (23, -29), (31, -23)], tile);
                 self.line(c, (-35, -23), (31, -23), beam);
             }
         }

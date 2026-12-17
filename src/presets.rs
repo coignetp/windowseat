@@ -28,7 +28,7 @@ macro_rules! presets {
 }
 
 presets!(Region {
-    Komorebi => "komorebi", Alpine => "alpine", Nordlys => "nordlys",
+    Komorebi => "komorebi", Alpine => "alpine", Nordlys => "nordlys", Cyberpunk => "cyberpunk",
 });
 
 impl Region {

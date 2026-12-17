@@ -247,6 +247,7 @@ pub fn train_body(
         Region::Komorebi => rgb(0x859382),
         Region::Alpine => rgb(0x944f60),
         Region::Nordlys => rgb(0x71879a),
+        Region::Cyberpunk => rgb(0x62a0ab),
     };
     let dark = rgb(0x272838);
     let roof = mix(livery, dark, 0.58);

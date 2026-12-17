@@ -175,6 +175,7 @@ fn check_boundary(world: &World, x: f64, boundary: &str) {
     let (min_width, max_width) = match world.region {
         Region::Komorebi | Region::Nordlys => (470.0, 810.0),
         Region::Alpine => (190.0, 440.0),
+        Region::Cyberpunk => (260.0, 440.0),
     };
     check_profile(
         at(section.shore),

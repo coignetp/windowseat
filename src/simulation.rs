@@ -52,7 +52,8 @@ impl Ride {
         self.region = match self.region {
             Region::Komorebi => Region::Alpine,
             Region::Alpine => Region::Nordlys,
-            Region::Nordlys => Region::Komorebi,
+            Region::Nordlys => Region::Cyberpunk,
+            Region::Cyberpunk => Region::Komorebi,
         };
         // Manual positions and interactions belong to the previous geography.
         self.transfer = None;

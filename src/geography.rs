@@ -48,11 +48,13 @@ impl Geography {
         let width = match self.region {
             Region::Komorebi | Region::Nordlys => 470.0 + bay * 340.0,
             Region::Alpine => 190.0 + bay * 250.0,
+            Region::Cyberpunk => 260.0 + bay * 180.0,
         };
         let (base, grade_span, relief, bank_run) = match self.region {
             Region::Komorebi => (2.8, 2.6, 14.0, 27.0),
             Region::Alpine => (7.5, 6.0, 75.0, 40.0),
             Region::Nordlys => (4.8, 4.0, 54.0, 22.0),
+            Region::Cyberpunk => (1.2, 1.0, 2.5, 12.0),
         };
         Section {
             shore,

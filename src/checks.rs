@@ -687,10 +687,11 @@ fn analytic_leg_time_matches_the_train_pose_through_ramps() {
 mod generation;
 mod rendering;
 
-pub(crate) const REGIONS: [Region; 3] = [
+pub(crate) const REGIONS: [Region; 4] = [
     Region::Komorebi,
     Region::Alpine,
     Region::Nordlys,
+    Region::Cyberpunk,
 ];
 
 /// Keep setup, warmup and reporting outside the measured batches.

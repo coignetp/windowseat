@@ -65,7 +65,7 @@ impl BrowserEngine {
         region: u32,
         camera: u32,
     ) -> *const u8 {
-        const REGIONS: [&str; 3] = ["komorebi", "alpine", "nordlys"];
+        const REGIONS: [&str; 4] = ["komorebi", "alpine", "nordlys", "cyberpunk"];
         const CAMERAS: [&str; 4] = [
             "window", "carriage", "driver", "exterior",
         ];

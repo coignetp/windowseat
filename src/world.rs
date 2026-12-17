@@ -54,6 +54,7 @@ pub fn water_from_landmarks(region: Region, landmarks: &[Landmark], x: f64) -> f
     let base = match region {
         Region::Komorebi | Region::Nordlys => 1.0,
         Region::Alpine => 0.85,
+        Region::Cyberpunk => 0.35,
     };
     let mut wet = base;
     for spot in landmarks {
@@ -246,6 +247,11 @@ impl World {
                         LandmarkKind::Bridge,
                         LandmarkKind::Canyon,
                     ],
+                ],
+                Region::Cyberpunk => [
+                    [LandmarkKind::City; 5],
+                    [LandmarkKind::Bridge, LandmarkKind::City, LandmarkKind::City, LandmarkKind::City, LandmarkKind::Bridge],
+                    [LandmarkKind::City; 5],
                 ],
             };
             let kind = if self.region == Region::Komorebi && source.number == 0 {
@@ -536,6 +542,7 @@ impl World {
             Region::Alpine => 104,
             Region::Nordlys => 80,
             Region::Komorebi => 38,
+            Region::Cyberpunk => 4,
         };
         let mut features = Vec::with_capacity(66 + woods);
         for i in 0..66 {

@@ -11,6 +11,7 @@ pub fn ridges(c: &mut Canvas, district: &District, x: f64, light: Light) {
         Region::Komorebi => 6.0,
         Region::Alpine => 54.0,
         Region::Nordlys => 43.0,
+        Region::Cyberpunk => 8.0,
     };
     let materials = [
         Material::MountainFar,

@@ -128,7 +128,7 @@ sys.exit(code)
         else:
             os.write(master, b" \t")
             read_until(lambda: b"seed 1984" in data)
-            for key, world in [(b"g", b"alpine"), (b"G", b"nordlys"), (b"g", b"komorebi")]:
+            for key, world in [(b"g", b"alpine"), (b"G", b"nordlys"), (b"g", b"cyberpunk"), (b"g", b"komorebi")]:
                 os.write(master, key)
                 read_until(lambda: b"World " + world in data)
             resize(54, 18, 432, 288)

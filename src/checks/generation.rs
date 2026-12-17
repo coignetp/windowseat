@@ -137,7 +137,7 @@ fn profile_for(seed: u64, region: Region, xs: &[f64; 6]) -> [(f64, f64, f64); 6]
 #[test]
 fn generation_two_layout_is_stable() {
     let mut digest = crc32fast::Hasher::new();
-    for region in REGIONS {
+    for region in [Region::Komorebi, Region::Alpine, Region::Nordlys] {
         let mut world = World::new(1984, region);
         for index in [-17, 0, 9] {
             let x = f64::from(index) * CHUNK;

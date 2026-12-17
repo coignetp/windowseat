@@ -200,6 +200,7 @@ impl GroundColors {
             Region::Komorebi => 0x64795b,
             Region::Alpine => 0x628471,
             Region::Nordlys => 0x566e64,
+            Region::Cyberpunk => 0x465b68,
         };
         let shade = |hex| mix(rgb(hex), rgb(0x282f43), light.night * 0.68);
         let grass = mix(shade(natural), shade(0xc0c7ca), weather.accumulation * 0.68);
@@ -233,6 +234,7 @@ impl GroundColors {
             stone: shade(match region {
                 Region::Alpine | Region::Nordlys => 0x818893,
                 Region::Komorebi => 0x847978,
+                Region::Cyberpunk => 0x566374,
             }),
         }
     }
