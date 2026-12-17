@@ -672,7 +672,7 @@ fn draw_feature(
     match feature.kind {
         FeatureKind::Tree => sprite.tree(c, region, light, feature.key),
         FeatureKind::House => sprite.house(c, region, light, feature.key),
-        FeatureKind::Tower => sprite.tower(c, light, feature.key),
+        FeatureKind::Tower => sprite.tower(c, region, light, feature.key),
         FeatureKind::Car => sprite.car(c, light, feature.key),
         FeatureKind::Person => {
             if let Some(pose) = gait {

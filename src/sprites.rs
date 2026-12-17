@@ -231,7 +231,11 @@ impl Sprite {
         }
     }
 
-    pub fn tower(self, c: &mut Canvas, light: Light, key: u64) {
+    pub fn tower(self, c: &mut Canvas, region: Region, light: Light, key: u64) {
+        if region == Region::Cyberpunk {
+            self.cyberpunk_tower(c, light, key);
+            return;
+        }
         let w = 12 + (key % 17) as i32;
         let h = 47 + ((key >> 14) % 95) as i32;
         let f = light.haze(
@@ -272,6 +276,46 @@ impl Sprite {
             for i in 0..5 {
                 self.rect(c, -w - 5, -h / 2 + i * 5 + 1, 5, 1, neon);
             }
+        }
+    }
+
+    fn cyberpunk_tower(self, c: &mut Canvas, light: Light, key: u64) {
+        let wall = light.haze(mix(rgb(0x536575), rgb(0x202c3c), light.night * 0.26), 0.18);
+        let side = light.haze(rgb(0x344452), 0.12);
+        let roof = light.haze(rgb(0x70818a), 0.18);
+        self.rect(c, -19, -58, 38, 58, wall);
+        self.rect(c, -19, -58, 6, 58, side);
+        self.rect(c, -20, -59, 40, 3, roof);
+        self.rect(c, -21, -2, 42, 2, side);
+        // Reduce window work before individual pixels begin to shimmer at
+        // distance. The coarser passes retain the building silhouette.
+        let floor_step = if self.scale < 0.38 { 4 } else if self.scale < 0.7 { 2 } else { 1 };
+        let room_step = if self.scale < 0.38 { 3 } else if self.scale < 0.7 { 2 } else { 1 };
+        for floor in (0..13).step_by(floor_step) {
+            for room in (0..7).step_by(room_step) {
+                let id = crate::random::hash(key ^ (floor * 37 + room * 101) as u64);
+                let lit = (id % 100) < 38;
+                let window = if lit {
+                    let color = match (id >> 9) % 7 {
+                        0 => 0x5bc0c2,
+                        1 => 0xd576ab,
+                        _ => 0xe9bd7a,
+                    };
+                    let dusk = crate::world::smooth(f64::from(light.night - 0.20) / 0.22) as f32;
+                    mix(light.haze(rgb(0x33404a), 0.08), rgb(color), dusk)
+                } else {
+                    light.haze(rgb(0x33404a), 0.08)
+                };
+                let x = -15 + room * 5;
+                let y = -53 + floor * 4;
+                self.rect(c, x, y, 3, 2, side);
+                self.rect(c, x + 1, y, 2, 1, window);
+            }
+        }
+        if key % 5 == 0 {
+            let sign = light.haze(rgb(if key & 1 == 0 { 0x55c5cc } else { 0xd96eaa }), 0.12);
+            self.rect(c, 9, -42, 7, 12, side);
+            self.rect(c, 10, -40, 5, 8, sign);
         }
     }
 
@@ -497,6 +541,18 @@ impl Sprite {
                 self.rect(c, 9, -21, 11, 12, mix(glass, sign, light.night * 0.62));
                 self.poly(c, &[(-35, -23), (-29, -29), (23, -29), (31, -23)], tile);
                 self.line(c, (-35, -23), (31, -23), beam);
+                let glow = light.night;
+                let cyan = mix(rgb(0x526d78), rgb(0x5bc0c2), glow);
+                let amber = mix(rgb(0x675f63), rgb(0xe9bd7a), glow);
+                let pink = mix(rgb(0x625767), rgb(0xd576ab), glow);
+                self.rect(c, -27, -7, 17, 7, beam);
+                self.rect(c, -25, -6, 8, 4, cyan);
+                self.rect(c, -25, -6, 8, 1, amber);
+                self.rect(c, -8, -7, 17, 7, beam);
+                self.rect(c, -6, -6, 13, 4, pink);
+                self.rect(c, 10, -7, 10, 7, beam);
+                self.rect(c, 11, -6, 8, 4, amber);
+                self.line(c, (-28, -8), (20, -8), timber);
             }
         }
         self.rect(c, 10, -20, 8, 7, sign);
