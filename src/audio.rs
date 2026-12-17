@@ -50,6 +50,7 @@ fn mode_id(mode: Mode) -> u32 {
 pub struct Mixer {
     sample_rate: f32,
     phase: f32,
+    hum_phase: f32,
     noise: u32,
     low: f32,
     air: f32,
@@ -61,6 +62,7 @@ impl Mixer {
         Self {
             sample_rate: sample_rate.max(1) as f32,
             phase: 0.0,
+            hum_phase: 0.0,
             noise: 0x6d2b_79f5,
             low: 0.0,
             air: 0.0,
@@ -81,7 +83,9 @@ impl Mixer {
     ) {
         let channels = channels.max(1);
         let (rumble, cadence) = match mode {
-            Mode::Train => (0.66, (speed / 12.0).clamp(0.65, 4.2)),
+            // Wheel taps are spaced by traveled distance, so they slow down as
+            // the train brakes and stop when it is standing at a platform.
+            Mode::Train => (0.66, (speed / 14.0).clamp(0.0, 4.2)),
             Mode::Drive => (0.43, 0.64),
             Mode::Sail => (0.18, 0.34),
             Mode::Walk => (0.12, 1.56),
@@ -101,14 +105,21 @@ impl Mixer {
                 * (speed / 9.0).min(1.0)
                 * (self.low * 0.46 + (self.phase * TAU * 51.7).sin() * 0.042)
                 * beat.powi(3);
+            let carriage_hum = if mode == Mode::Train {
+                (self.hum_phase * TAU).sin() * 0.014
+            } else {
+                0.0
+            };
             let rain_sample = (self.air * 0.16 + white * 0.039) * rain;
             let breeze =
                 self.low * (0.66 + (self.phase * TAU * 0.052).sin() * 0.22) * (0.18 + wind * 0.46);
-            let sample = ((wheel + rain_sample + breeze) * self.gain * 0.32).clamp(-1.0, 1.0);
+            let sample =
+                ((wheel + carriage_hum + rain_sample + breeze) * self.gain * 0.32).clamp(-1.0, 1.0);
             for value in frame {
                 *value = sample;
             }
             self.phase = (self.phase + cadence / self.sample_rate).fract();
+            self.hum_phase = (self.hum_phase + 67.0 / self.sample_rate).fract();
         }
     }
 }
