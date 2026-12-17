@@ -187,6 +187,19 @@ mod tests {
     use crate::world::World;
 
     #[test]
+    fn cyberpunk_railway_replays_at_a_fixed_journey_time() {
+        let light = crate::sky::Light::sunset();
+        let mut a = Canvas::new();
+        let mut b = Canvas::new();
+        let mut later = Canvas::new();
+        cyberpunk_railway(&mut a, light, 12.0);
+        cyberpunk_railway(&mut b, light, 12.0);
+        cyberpunk_railway(&mut later, light, 13.0);
+        assert_eq!(a.pixels, b.pixels);
+        assert_ne!(a.pixels, later.pixels);
+    }
+
+    #[test]
     fn exterior_poles_follow_track_positions() {
         let ride = Ride {
             camera: Camera::Exterior,
@@ -236,5 +249,41 @@ pub fn bridge(
             );
             c.rect(p + 5, 229, 2, 39, rail);
         }
+    }
+}
+
+/// A separate elevated city line: viaduct, pillars and a moving metro train.
+/// Its car motion follows journey time, while the infrastructure remains tied
+/// to the route window rather than to individual render calls.
+pub fn cyberpunk_railway(c: &mut Canvas, light: Light, seconds: f64) {
+    let concrete = light.haze(rgb(0x46525e), 0.12);
+    let edge = mix(concrete, rgb(0x91a0a5), 0.28);
+    let rail = mix(rgb(0x273440), rgb(0x8ac9c7), light.night * 0.52);
+    let deck_y = 157;
+    c.rect(0, deck_y, WIDTH, 9, concrete);
+    c.rect(0, deck_y, WIDTH, 2, edge);
+    c.rect(0, deck_y + 8, WIDTH, 2, rail);
+    for x in (24..WIDTH).step_by(72) {
+        c.rect(x, deck_y + 9, 6, 74, concrete);
+        c.rect(x - 3, 224, 12, 4, concrete);
+        c.rect(x + 1, deck_y + 13, 1, 69, edge);
+    }
+    let car_width = 43;
+    let offset = ((seconds * 13.0).rem_euclid(f64::from(WIDTH + car_width * 2))) as i32
+        - car_width;
+    for car in 0..4 {
+        let x = offset - car * (car_width + 3);
+        let shell = light.haze(rgb(0x6bb2b4), 0.10);
+        c.rect(x, deck_y - 15, car_width, 13, shell);
+        c.rect(x + 3, deck_y - 12, car_width - 8, 5, rgb(0x243b4c));
+        for window in (x + 5..x + car_width - 6).step_by(7) {
+            let glow = if light.night > 0.45 {
+                rgb(0xe4b879)
+            } else {
+                rgb(0x79c6c7)
+            };
+            c.rect(window, deck_y - 11, 4, 3, glow);
+        }
+        c.rect(x + car_width - 2, deck_y - 8, 2, 2, rgb(0xe77db2));
     }
 }

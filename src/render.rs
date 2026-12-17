@@ -177,6 +177,9 @@ impl Renderer {
             });
         }
         projection::render(c, scene, &view, light);
+        if region == crate::presets::Region::Cyberpunk && mode == Mode::Train && view.broadside {
+            landscape::cyberpunk_railway(c, light, seconds);
+        }
         if mode == Mode::Train {
             if view.broadside {
                 if camera == Camera::Exterior {
