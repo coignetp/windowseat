@@ -46,6 +46,8 @@ pub fn station(seed: u64, region: Region, number: i64) -> Station {
     let name = match (region, number) {
         (Region::Komorebi, 0) => "Shiosai Bay".into(),
         (Region::Komorebi, 1) => "Hinode Harbor".into(),
+        (Region::Cyberpunk, 0) => "Depot Exchange".into(),
+        (Region::Cyberpunk, 1) => "Market Station".into(),
         _ => format!(
             "{} {}",
             names.0[(key % 8) as usize],

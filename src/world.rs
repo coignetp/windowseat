@@ -544,9 +544,17 @@ impl World {
             Region::Komorebi => 38,
             Region::Cyberpunk => 4,
         };
-        let mut features = Vec::with_capacity(66 + woods);
-        for i in 0..66 {
-            let key = hash(key ^ i);
+        // Keep the original keyed features intact, then use a separate index
+        // range for denser city lots. This keeps established identities stable
+        // and lets future rooftop detail use its own random inputs.
+        let city_lots = if self.region == Region::Cyberpunk {
+            144
+        } else {
+            0
+        };
+        let mut features = Vec::with_capacity(66 + city_lots + woods);
+        for i in 0..(66 + city_lots) {
+            let key = hash(key ^ i as u64);
             let x = x0 + f64::from(unit(key)) * CHUNK;
             let chance = unit(key ^ 401);
             let near = |kind| {
@@ -558,10 +566,17 @@ impl World {
                 || stations.iter().any(|station| (station.x - x).abs() < 530.0);
             // Keep towers reachable even before a world-specific city landmark
             // progression is selected. This rare keyed site is stable on replay.
-            let city = near(LandmarkKind::City) || chance > 0.995;
+            let city_lot = self.region == Region::Cyberpunk && i >= 66;
+            let city = city_lot || near(LandmarkKind::City) || chance > 0.995;
             let wet = self.water(x) > 0.7;
             let kind = if city {
-                if chance > 0.995 {
+                if city_lot {
+                    if chance < 0.64 {
+                        FeatureKind::Tower
+                    } else {
+                        FeatureKind::House
+                    }
+                } else if chance > 0.995 {
                     FeatureKind::Tower
                 } else {
                     match chance {

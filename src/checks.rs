@@ -27,6 +27,20 @@ fn station_cycle_has_smooth_motion_and_dwell() {
 }
 
 #[test]
+fn cyberpunk_route_has_a_named_market_stop_and_replayable_city() {
+    let depot = transport::station(1984, Region::Cyberpunk, 0);
+    let market = transport::station(1984, Region::Cyberpunk, 1);
+    assert_eq!(depot.name, "Depot Exchange");
+    assert_eq!(market.name, "Market Station");
+    assert!(market.x > depot.x);
+    let first = transport::journey(1984, Region::Cyberpunk, market.arrival);
+    let replay = transport::journey(1984, Region::Cyberpunk, market.arrival);
+    assert_eq!(first.current.name, "Market Station");
+    assert_eq!(first.current.x, replay.current.x);
+    assert_eq!(first.speed, replay.speed);
+}
+
+#[test]
 fn earlier_generation_histories_migrate_on_load_and_save() {
     let path = std::env::temp_dir().join(format!(
         "windowseat-generation-migration-{}.json",
