@@ -53,7 +53,7 @@
     const frameBytes = canvas.width * canvas.height * 3;
     let paused = false;
     let elapsed = 0;
-    let lastTick = 0;
+    let lastTick;
     const image = context.createImageData(canvas.width, canvas.height);
     let engine;
     let wasm;
@@ -137,6 +137,7 @@
         if (!paused || redraw) {
           redraw = false;
           // A queued animation timestamp can predate the resume click.
+          lastTick ??= now; // Start the journey on the first frame after WASM loads.
           if (!paused && now > lastTick) {
             elapsed += (now - lastTick) / 1000 * speeds[speedIndex];
             lastTick = now;

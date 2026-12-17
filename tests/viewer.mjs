@@ -23,7 +23,9 @@ for (const [id, names] of Object.entries({
     catalog[id].map((x) => [x.id, x.label]),
   );
   controls[id] = {
-    options,
+    id,
+    options: options.map(([value]) => ({ value: String(value) })),
+    set value(value) { this.selectedIndex = this.options.findIndex(o => o.value === value); },
     selectedIndex: 0,
     get value() {
       return options[this.selectedIndex][0];
@@ -41,10 +43,22 @@ controls.scene = {
 };
 controls.pause = { addEventListener: (_, fn) => (listeners.pause = fn) };
 controls.status = {};
-controls.seed = { value: 1984 };
+controls.seed = { max: "4294967295", addEventListener: (_, fn) => (listeners.input = fn) };
+controls["seed-label"] = {};
+controls["speed-label"] = {};
+for (const id of ["share", "fullscreen"]) {
+  controls[id] = { addEventListener: (_, fn) => (listeners[id] = fn) };
+}
+let shared;
+const classes = new Set();
+controls.scene.classList = { add: name => classes.add(name), remove: name => classes.delete(name) };
 const events = { addEventListener: (key, fn) => (listeners[key] = fn) };
 const context = vm.createContext({
   window: events,
+  URL, URLSearchParams,
+  location: new URL("https://example.test/"),
+  crypto: { getRandomValues: bytes => bytes.fill(12345) },
+  navigator: { clipboard: { writeText: url => (shared = url) } },
   document: { ...events, querySelector: (id) => controls[id.slice(1)] },
   HTMLInputElement: class {},
   performance: { now: () => 539900 },
@@ -61,13 +75,37 @@ const context = vm.createContext({
       { headers: { "Content-Type": "application/wasm" } },
     ),
 });
-await vm.runInContext(
+const load = () => vm.runInContext(
   "(async()=>{" +
     html.split('<script type="module">')[1].split("</script>")[0] +
     ";globalThis.memory=wasm.memory;})()",
   context,
 );
+await load();
+assert.equal(controls.seed.value, 12345);
+draw(2500);
+const opening = pixels;
+await load();
+draw(0);
+assert.deepEqual(pixels, opening, "load time advanced the ride");
+controls.seed.value = 1984;
+listeners.input();
 controls.region.selectedIndex = 3;
+await listeners.share();
+assert.equal(shared, "https://example.test/?seed=1984&region=3&camera=0");
+context.location = new URL(shared);
+controls.region.selectedIndex = 0;
+controls.camera.selectedIndex = 2;
+await load();
+assert.equal(controls.seed.value, 1984);
+assert.equal(controls.region.value, 3);
+assert.equal(controls.camera.value, 0);
+await listeners.fullscreen();
+assert.ok(classes.has("expanded"));
+listeners.keydown({ key: "Escape" });
+assert.ok(!classes.has("expanded"));
+draw(0);
+assert.notDeepEqual(opening, pixels);
 draw(539500);
 const beforePause = pixels;
 listeners.pause();
