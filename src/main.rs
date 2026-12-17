@@ -4,15 +4,16 @@ mod atmosphere;
 mod audio;
 mod cli;
 mod collision;
-mod director;
 mod diagnostic;
+mod director;
 mod geography;
 mod landscape;
 mod navigation;
 mod output;
+mod palette;
 mod persistence;
-mod placement;
 mod pixels;
+mod placement;
 mod presets;
 mod projection;
 mod random;
@@ -21,7 +22,6 @@ mod review;
 mod scene;
 mod simulation;
 mod sky;
-mod palette;
 mod sprites;
 mod terminal;
 mod transport;
@@ -293,7 +293,6 @@ fn ride(opt: &Options) -> Result<()> {
         .filter(|p| !p.as_os_str().is_empty())
         .map_or_else(std::env::temp_dir, |p| p.to_path_buf());
     let mut audio = audio::Audio::new(opt.volume, dir);
-    let mut audio_check = start;
     while !stop.load(Ordering::Relaxed) {
         let now = Instant::now();
         engine.advance(&mut ride, play.elapsed(now));
@@ -319,16 +318,18 @@ fn ride(opt: &Options) -> Result<()> {
             toast = None;
             refresh = true;
         }
-        if !play.paused && audio.volume > 0.0 && now >= audio_check {
-            let velocity = ride.pose().speed;
-            if let Err(error) =
-                audio.update(ride.mode, weather::conditions(&ride), velocity as f32)
-            {
-                toast = Some((error.to_string(), now + Duration::from_secs(5)));
-                audio.volume = 0.0;
-                audio.stop();
-            }
-            audio_check = now + Duration::from_millis(400);
+        let velocity = ride.pose().speed;
+        let conditions = weather::conditions(&ride);
+        if let Err(error) = audio.update(
+            ride.mode,
+            conditions.sound_level,
+            conditions.wind,
+            velocity as f32,
+            !play.paused,
+        ) {
+            toast = Some((error.to_string(), now + Duration::from_secs(5)));
+            audio.volume = 0.0;
+            audio.stop();
         }
         if refresh || ((!play.paused || renderer.changing()) && now >= next) {
             let mark = Instant::now();
@@ -495,14 +496,15 @@ fn ride(opt: &Options) -> Result<()> {
                             _ if audio.volume == 0.0 => 0.26,
                             _ => 0.0,
                         };
-                        audio.stop();
-                        audio_check = now;
                         message = Some(format!("Ambience {:.0}%", audio.volume * 100.0));
                     }
                     _ => continue,
                 }
-                let jump = matches!(key.code, KeyCode::Left | KeyCode::Right | KeyCode::Char('n' | 'N' | 'g' | 'G'))
-                    || (ride.mode != Mode::Train && matches!(key.code, KeyCode::Char('r' | 'R' | 'f' | 'F')));
+                let jump = matches!(
+                    key.code,
+                    KeyCode::Left | KeyCode::Right | KeyCode::Char('n' | 'N' | 'g' | 'G')
+                ) || (ride.mode != Mode::Train
+                    && matches!(key.code, KeyCode::Char('r' | 'R' | 'f' | 'F')));
                 if old_mode != ride.mode || jump {
                     renderer.change(now, None);
                 } else if old_camera != ride.camera {

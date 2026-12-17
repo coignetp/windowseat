@@ -1,127 +1,267 @@
-use crate::weather::Conditions;
-use crate::random::unit;
-use crate::presets::Mode;
-use std::fs::{File, OpenOptions};
-use std::io::{self, BufWriter, Write};
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+//! Stateful ambience synthesis and continuous native output.
+//!
+//! The callback owns all oscillator and noise state, so block boundaries do not
+//! reset the sound. The main thread only publishes small parameter changes.
 
-const HZ: u32 = 16_000;
-const SAMPLES: u32 = HZ * 16;
+use crate::presets::Mode;
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{SampleFormat, SizedSample, Stream, StreamConfig};
+use std::io;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
+
 const TAU: f32 = std::f32::consts::TAU;
 
-pub struct Audio {
-    path: PathBuf,
-    player: Option<Child>,
-    pub volume: f32,
-    owns_file: bool,
+#[derive(Default)]
+struct Controls {
+    volume: AtomicU32,
+    speed: AtomicU32,
+    rain: AtomicU32,
+    wind: AtomicU32,
+    mode: AtomicU32,
+    enabled: AtomicBool,
+    failed: AtomicBool,
 }
 
-impl Audio {
-    pub fn new(volume: f32, directory: PathBuf) -> Self {
-        let name = format!("ambience-{}.wav", std::process::id());
+impl Controls {
+    fn set(&self, mode: Mode, rain: f32, wind: f32, speed: f32, volume: f32, enabled: bool) {
+        self.mode.store(mode_id(mode), Ordering::Relaxed);
+        self.speed
+            .store(speed.max(0.0).to_bits(), Ordering::Relaxed);
+        self.rain.store(rain.max(0.0).to_bits(), Ordering::Relaxed);
+        self.wind.store(wind.max(0.0).to_bits(), Ordering::Relaxed);
+        self.volume
+            .store(volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        self.enabled.store(enabled, Ordering::Release);
+    }
+}
+
+fn mode_id(mode: Mode) -> u32 {
+    match mode {
+        Mode::Train => 0,
+        Mode::Drive => 1,
+        Mode::Sail => 2,
+        Mode::Walk => 3,
+    }
+}
+
+/// A persistent synthesizer used directly by the native output callback and tests.
+#[derive(Clone, Debug)]
+pub struct Mixer {
+    sample_rate: f32,
+    phase: f32,
+    noise: u32,
+    low: f32,
+    air: f32,
+    gain: f32,
+}
+
+impl Mixer {
+    pub fn new(sample_rate: u32) -> Self {
         Self {
-            path: directory.join(name),
-            player: None,
-            volume,
-            owns_file: false,
+            sample_rate: sample_rate.max(1) as f32,
+            phase: 0.0,
+            noise: 0x6d2b_79f5,
+            low: 0.0,
+            air: 0.0,
+            gain: 0.0,
         }
     }
 
-    pub fn update(&mut self, mode: Mode, weather: Conditions, speed: f32) -> io::Result<()> {
-        if self.volume == 0.0 {
-            self.stop();
-            return Ok(());
-        }
-        if let Some(player) = &mut self.player {
-            match player.try_wait()? {
-                None => return Ok(()),
-                Some(status) if !status.success() => {
-                    return Err(io::Error::other(
-                        "Audio player could not play the ambience.",
-                    ))
-                }
-                Some(_) => {}
-            }
-        }
-        if !cfg!(target_os = "macos") {
-            return Err(io::Error::other(
-                "Ambience playback requires afplay on macOS.",
-            ));
-        }
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let out: File = OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .create_new(!self.owns_file)
-            .open(&self.path)?;
-        self.owns_file = true;
-        let mut out = BufWriter::new(out);
-        out.write_all(b"RIFF")?;
-        out.write_all(&(36 + SAMPLES * 2).to_le_bytes())?;
-        out.write_all(b"WAVEfmt ")?;
-        out.write_all(&16u32.to_le_bytes())?;
-        out.write_all(&[1, 0, 1, 0])?;
-        out.write_all(&HZ.to_le_bytes())?;
-        out.write_all(&(HZ * 2).to_le_bytes())?;
-        out.write_all(&[2, 0, 16, 0])?;
-        out.write_all(b"data")?;
-        out.write_all(&(SAMPLES * 2).to_le_bytes())?;
-
+    pub fn render(
+        &mut self,
+        out: &mut [f32],
+        channels: usize,
+        mode: Mode,
+        rain: f32,
+        wind: f32,
+        speed: f32,
+        volume: f32,
+        enabled: bool,
+    ) {
+        let channels = channels.max(1);
         let (rumble, cadence) = match mode {
             Mode::Train => (0.66, (speed / 12.0).clamp(0.65, 4.2)),
             Mode::Drive => (0.43, 0.64),
             Mode::Sail => (0.18, 0.34),
             Mode::Walk => (0.12, 1.56),
         };
-        let mut low = 0.0;
-        let mut air = 0.0;
-        for i in 0..SAMPLES {
-            let time = i as f32 / HZ as f32;
-            let white = unit(u64::from(i) ^ 217) * 2.0 - 1.0;
-            low += (white - low) * 0.027;
-            air += (white - air) * 0.196;
-            let beat = 1.0 - (time * cadence).fract();
-            let damp = (time * 20.0).min((16.0 - time) * 20.0).clamp(0.0, 1.0);
-            let wind = 0.66 + (time * 0.52).sin() * 0.22 + (time * 1.27).sin() * 0.10;
+        let target_gain = if enabled { volume.clamp(0.0, 1.0) } else { 0.0 };
+        let gain_step = 1.0 / (self.sample_rate * 0.035);
+        for frame in out.chunks_mut(channels) {
+            self.gain += (target_gain - self.gain).clamp(-gain_step, gain_step);
+            self.noise ^= self.noise << 13;
+            self.noise ^= self.noise >> 17;
+            self.noise ^= self.noise << 5;
+            let white = (self.noise as f32 / u32::MAX as f32) * 2.0 - 1.0;
+            self.low += (white - self.low) * 0.027;
+            self.air += (white - self.air) * 0.196;
+            let beat = 0.5 + 0.5 * (self.phase * TAU).cos();
             let wheel = rumble
                 * (speed / 9.0).min(1.0)
-                * (low * 0.46 + (time * TAU * 51.7).sin() * 0.042)
+                * (self.low * 0.46 + (self.phase * TAU * 51.7).sin() * 0.042)
                 * beat.powi(3);
-            let weather_noise = (air * 0.16 + white * 0.039) * weather.sound_level;
-            let weather_wind = low * wind * (0.18 + weather.wind * 0.46);
-            let weather = weather_noise + weather_wind;
-            let sample = ((wheel + weather) * damp * 30_000.0) as i16;
-            out.write_all(&sample.to_le_bytes())?;
+            let rain_sample = (self.air * 0.16 + white * 0.039) * rain;
+            let breeze =
+                self.low * (0.66 + (self.phase * TAU * 0.052).sin() * 0.22) * (0.18 + wind * 0.46);
+            let sample = ((wheel + rain_sample + breeze) * self.gain * 0.32).clamp(-1.0, 1.0);
+            for value in frame {
+                *value = sample;
+            }
+            self.phase = (self.phase + cadence / self.sample_rate).fract();
         }
-        out.flush()?;
-        self.player = Some(
-            Command::new("afplay")
-                .args(["-v", &self.volume.to_string()])
-                .arg(&self.path)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()?,
+    }
+}
+
+pub struct Audio {
+    pub volume: f32,
+    controls: Arc<Controls>,
+    stream: Option<Stream>,
+}
+
+impl Audio {
+    pub fn new(volume: f32, _directory: std::path::PathBuf) -> Self {
+        Self {
+            volume,
+            controls: Arc::new(Controls::default()),
+            stream: None,
+        }
+    }
+
+    pub fn update(
+        &mut self,
+        mode: Mode,
+        rain: f32,
+        wind: f32,
+        speed: f32,
+        enabled: bool,
+    ) -> io::Result<()> {
+        self.controls.set(
+            mode,
+            rain,
+            wind,
+            speed,
+            self.volume,
+            enabled && self.volume > 0.0,
         );
+        if self.volume == 0.0 || !enabled {
+            return Ok(());
+        }
+        if self.controls.failed.load(Ordering::Acquire) {
+            return Err(io::Error::other(
+                "Native audio output stopped unexpectedly.",
+            ));
+        }
+        if self.stream.is_none() {
+            self.stream = Some(open_stream(self.controls.clone())?);
+        }
         Ok(())
     }
 
     pub fn stop(&mut self) {
-        if let Some(mut player) = self.player.take() {
-            let _ = player.kill();
-            let _ = player.wait();
+        self.controls.enabled.store(false, Ordering::Release);
+        self.stream.take();
+    }
+}
+
+fn open_stream(controls: Arc<Controls>) -> io::Result<Stream> {
+    let host = cpal::default_host();
+    let device = host
+        .default_output_device()
+        .ok_or_else(|| io::Error::other("No audio output device is available."))?;
+    let supported = device.default_output_config().map_err(io::Error::other)?;
+    let sample_format = supported.sample_format();
+    let config: StreamConfig = supported.into();
+    let rate = config.sample_rate;
+    let channels = config.channels as usize;
+    let error_controls = controls.clone();
+    let err = move |_error| error_controls.failed.store(true, Ordering::Release);
+    let stream = match sample_format {
+        SampleFormat::F32 => make_stream::<f32>(&device, config, controls, channels, rate, err),
+        SampleFormat::I16 => make_stream::<i16>(&device, config, controls, channels, rate, err),
+        SampleFormat::U16 => make_stream::<u16>(&device, config, controls, channels, rate, err),
+        format => {
+            return Err(io::Error::other(format!(
+                "Unsupported audio sample format: {format:?}"
+            )))
         }
     }
+    .map_err(io::Error::other)?;
+    stream.play().map_err(io::Error::other)?;
+    Ok(stream)
+}
+
+fn make_stream<T: SizedSample + cpal::FromSample<f32>>(
+    device: &cpal::Device,
+    config: StreamConfig,
+    controls: Arc<Controls>,
+    channels: usize,
+    rate: u32,
+    error: impl FnMut(cpal::Error) + Send + 'static,
+) -> Result<Stream, cpal::Error> {
+    let mut mixer = Mixer::new(rate);
+    device.build_output_stream::<T, _, _>(
+        config,
+        move |data, _| {
+            let mode = match controls.mode.load(Ordering::Relaxed) {
+                1 => Mode::Drive,
+                2 => Mode::Sail,
+                3 => Mode::Walk,
+                _ => Mode::Train,
+            };
+            let rain = f32::from_bits(controls.rain.load(Ordering::Relaxed));
+            let wind = f32::from_bits(controls.wind.load(Ordering::Relaxed));
+            let speed = f32::from_bits(controls.speed.load(Ordering::Relaxed));
+            let volume = f32::from_bits(controls.volume.load(Ordering::Relaxed));
+            let enabled = controls.enabled.load(Ordering::Acquire);
+            let mut frame = [0.0f32; 1];
+            for out in data.chunks_mut(channels) {
+                mixer.render(&mut frame, 1, mode, rain, wind, speed, volume, enabled);
+                let sample = T::from_sample(frame[0]);
+                for value in out {
+                    *value = sample;
+                }
+            }
+        },
+        error,
+        None,
+    )
 }
 
 impl Drop for Audio {
     fn drop(&mut self) {
         self.stop();
-        if self.owns_file {
-            let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn synthesis_is_identical_across_render_block_sizes() {
+        let mut whole = Mixer::new(48_000);
+        let mut split = Mixer::new(48_000);
+        let mut a = vec![0.0; 48_000];
+        let mut b = vec![0.0; 48_000];
+        whole.render(&mut a, 1, Mode::Train, 0.3, 0.4, 8.0, 0.5, true);
+        for block in b.chunks_mut(257) {
+            split.render(block, 1, Mode::Train, 0.3, 0.4, 8.0, 0.5, true);
         }
+        assert_eq!(a, b);
+        assert!(a.iter().any(|sample| sample.abs() > 0.001));
+    }
+
+    #[test]
+    fn gain_ramps_to_silence_without_resetting_phase() {
+        let mut mixer = Mixer::new(48_000);
+        let mut warm = vec![0.0; 2_000];
+        mixer.render(&mut warm, 1, Mode::Train, 0.2, 0.2, 8.0, 0.5, true);
+        let phase = mixer.phase;
+        let mut fade = vec![0.0; 4_000];
+        mixer.render(&mut fade, 1, Mode::Train, 0.2, 0.2, 8.0, 0.5, false);
+        assert!(fade.first().unwrap().abs() > 0.0);
+        assert!(fade.last().unwrap().abs() < 1e-6);
+        assert_ne!(phase, mixer.phase);
     }
 }
