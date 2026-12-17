@@ -15,7 +15,9 @@
     .help { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; margin-top: .65rem; color: #b7b7c2; }
     label { display: flex; gap: .4rem; align-items: center; color: #d3ced0; }
     select, input, button { color: inherit; background: #242938; border: 1px solid #555a69; border-radius: 4px; padding: .4rem .55rem; }
-    input { width: 5rem; }
+    input { width: 12ch; }
+    canvas:fullscreen, canvas.expanded { width: 100%; height: 100%; object-fit: contain; border: 0; background: black; }
+    canvas.expanded { position: fixed; inset: 0; z-index: 1; }
     [hidden] { display: none !important; }
     #status { color: #e6b987; min-height: 1.3rem; margin-top: .6rem; }
   </style>
@@ -28,12 +30,13 @@
     <div class="controls">
       <label>World <select id="region"><!-- region --></select></label>
       <label>View <select id="camera"><!-- camera --></select></label>
-      <label>Seed <input id="seed" type="number" min="0" max="4294967295" value="1984"></label>
+      <label>Seed <input id="seed" type="number" min="0" max="4294967295"></label>
+      <button id="share" type="button" title="Copy a link to this journey">Share</button>
       <button id="pause" type="button">Pause</button>
     </div>
     <div class="help" id="help">
-      <span>Seed <output id="seed-label">1984</output> · Camera 1–6 · World G · Speed −/+ (<output id="speed-label">1×</output>)</span>
-      <button id="help-toggle" type="button">Hide help</button>
+      <span>Seed <output id="seed-label"></output> · Camera 1–6 · World G · Speed −/+ (<output id="speed-label">1×</output>)</span>
+      <button id="fullscreen" type="button" title="Press Esc to exit">Full screen mode</button>
     </div>
     <div id="status" role="status">Loading engine…</div>
   </main>
@@ -42,8 +45,6 @@
     const context = canvas.getContext('2d', { alpha: false });
     const status = document.querySelector('#status');
     const button = document.querySelector('#pause');
-    const help = document.querySelector('#help');
-    const helpToggle = document.querySelector('#help-toggle');
     const seed = document.querySelector('#seed');
     const seedLabel = document.querySelector('#seed-label');
     const speedLabel = document.querySelector('#speed-label');
@@ -59,17 +60,47 @@
 
     const region = document.querySelector('#region');
     const camera = document.querySelector('#camera');
+    const params = new URLSearchParams(location.search);
+    const sharedSeed = params.get('seed');
+    seed.value = /^[0-9]+$/.test(sharedSeed) && Number(sharedSeed) <= Number(seed.max)
+      ? Number(sharedSeed) : crypto.getRandomValues(new Uint32Array(1))[0];
+    seedLabel.textContent = seed.value;
+    for (const select of [region, camera]) {
+      const value = params.get(select.id);
+      if (Array.from(select.options).some(option => option.value === value)) select.value = value;
+    }
+
     let redraw = true;
     document.addEventListener('change', () => { redraw = true; });
     seed.addEventListener('input', () => {
       seedLabel.textContent = seed.value;
       redraw = true;
     });
-    helpToggle.addEventListener('click', () => {
-      help.hidden = !help.hidden;
-      helpToggle.textContent = help.hidden ? 'Show help' : 'Hide help';
+    document.querySelector('#share').addEventListener('click', async () => {
+      const url = new URL(location.href);
+      url.searchParams.set('seed', Number(seed.value) >>> 0);
+      url.searchParams.set('region', region.value);
+      url.searchParams.set('camera', camera.value);
+      try {
+        await navigator.clipboard.writeText(url.href);
+        status.textContent = 'Journey link copied';
+      } catch {
+        window.prompt('Copy this journey link', url.href);
+      }
+    });
+    document.querySelector('#fullscreen').addEventListener('click', async () => {
+      try {
+        await canvas.requestFullscreen();
+      } catch {
+        canvas.classList.add('expanded');
+      }
     });
     window.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        canvas.classList.remove('expanded');
+        if (document.fullscreenElement === canvas) document.exitFullscreen();
+        return;
+      }
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey ||
           event.target instanceof HTMLInputElement) return;
       const key = event.key.toLowerCase();
