@@ -28,6 +28,7 @@ SEQUENCES = (
     ("director-dissolve", "train", "director", 196, 0.25, ()),
     ("viaduct-entrance", "train", "exterior", 400.5, 0.25, DAYLIGHT),
     ("dusk-weather", "train", "landscape", 96, 0.75, ()),
+    ("station-window", "train", "window", 539.5, 4, DAYLIGHT),
     ("station-approach", "train", "driver", 539.5, 0.25, ()),
     ("shoreline", "sail", "landscape", 14, 0.25, DAYLIGHT),
     ("transfer-walk", "walk", "landscape", 456, 0.25,
@@ -145,6 +146,11 @@ def shots(world):
         yield SEED, sequence
     for seed in (1984, 1985):
         times = PINS.get(f"{world}-{seed}", {})
+        # Sample a full five seconds through the glass at a single clock setting.
+        if times:
+            start = min(times["widest"] - 2.5, times["exit"] - 5)
+            yield seed, (f"{seed}-water-window", "train", "window",
+                         max(times["entry"], start), 5 / (FRAMES - 1), lighting(times["widest"]))
         for label, seconds in times.items():
             for view in ("driver", "landscape"):
                 yield seed, (f"{seed}-{label}-{view}", "train", view, seconds, 0.1, lighting(seconds))

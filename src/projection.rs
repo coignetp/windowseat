@@ -42,6 +42,8 @@ impl View {
         let setback: f64 = if broadside { 170.0 } else { 0.0 };
         let focal = if broadside { SIDE_FOCAL } else { FOCAL };
         let height = match (camera, mode) {
+            // Leave room above the sill for the platform sign and shelter.
+            (Camera::Window, Mode::Train) => 34.0,
             // Keep the outside train shot above the raised near-bank relief.
             _ if broadside => 41.0,
             (Camera::Exterior, _) => 7.5,
@@ -842,6 +844,9 @@ mod tests {
             let view = View::new(scene.pose, Mode::Train, camera, &scene.district);
             let (depth, x, y, scale) = view.project(sign.point, sign.altitude).unwrap();
             assert!((0..WIDTH).contains(&x) && (0..HEIGHT).contains(&y));
+            if camera == Camera::Window {
+                assert!(y < HEIGHT - 14, "sign base {y} behind the sill");
+            }
             let hit = view.ray(depth, x);
             let distance = (hit.x - sign.point.x).hypot(hit.z - sign.point.z);
             assert!(distance * f64::from(scale) <= 0.501);
