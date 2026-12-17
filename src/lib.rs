@@ -41,6 +41,7 @@ use std::str::FromStr;
 /// nearest-neighbor filtering so the engine keeps its pixel-art appearance.
 pub const BROWSER_WIDTH: u32 = 480;
 pub const BROWSER_HEIGHT: u32 = 270;
+const MAX_ELAPSED_SECONDS: f64 = 1.0e12;
 
 struct BrowserEngine {
     ride: Ride,
@@ -75,7 +76,11 @@ impl BrowserEngine {
             .expect("browser region catalog is valid");
         self.ride.camera = Camera::from_str(CAMERAS[(camera as usize).min(CAMERAS.len() - 1)])
             .expect("browser camera catalog is valid");
-        self.ride.elapsed = if elapsed.is_finite() { elapsed.max(0.0) } else { 0.0 };
+        self.ride.elapsed = if elapsed.is_finite() {
+            elapsed.clamp(0.0, MAX_ELAPSED_SECONDS)
+        } else {
+            0.0
+        };
         self.renderer.frame(
             &self.ride,
             BROWSER_WIDTH,

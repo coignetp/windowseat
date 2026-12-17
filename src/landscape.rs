@@ -44,7 +44,8 @@ pub fn ridges(c: &mut Canvas, district: &District, x: f64, light: Light) {
             ),
             depth,
         );
-        let rim = mix(color, light.peach, 0.11 + depth / 8.0);
+        let direct = light.sunlight * (1.0 - light.cover * 0.62) * (1.0 - light.fog * 0.48);
+        let mut profile = Vec::with_capacity(WIDTH as usize);
         for px in 0..WIDTH {
             let position = x - (f64::from(px) - 240.0) * (21.0 - layer * 7.0);
             let key = key ^ ((layer as u64 + 1) * 32467);
@@ -60,8 +61,22 @@ pub fn ridges(c: &mut Canvas, district: &District, x: f64, light: Light) {
             let height = 18.0 - layer * 4.0 + relief * 0.72;
             let ledges = ((mass * 44.0 + small * 12.0) / 7.0).floor() * 7.0;
             let y = (base - height - canyon * ledges) as i32;
+            profile.push((y, height, small));
+        }
+        for px in 0..WIDTH {
+            let (y, height, small) = profile[px as usize];
             let floor = HORIZON + 8 + (layer * 2.0) as i32;
-            c.rect(px, y, 1, floor - y, color);
+            let left = profile[px.saturating_sub(4).max(0) as usize].0;
+            let right = profile[(px + 4).min(WIDTH - 1) as usize].0;
+            // Screen x moves toward negative world x in this layered panorama.
+            // Use the profile slope and world sun direction to light the face
+            // that points toward the sun consistently in every camera.
+            let slope = (right - left) as f32 / (8.0 * (21.0 - layer * 7.0) as f32);
+            let facing = (-slope * light.sun_direction.0 * 32.0).clamp(-1.0, 1.0);
+            let air = if facing >= 0.0 { light.horizon } else { light.dusk };
+            let lit = mix(color, air, facing.abs() * direct * 0.24);
+            let rim = mix(lit, light.peach, 0.11 + depth / 8.0);
+            c.rect(px, y, 1, floor - y, lit);
             c.dot(px, y, rim);
             if lift > 30.0 && height > 55.0 && layer < 1.5 {
                 let snow = light.haze(
@@ -73,11 +88,11 @@ pub fn ridges(c: &mut Canvas, district: &District, x: f64, light: Light) {
                     y,
                     1,
                     ((height - 53.0) * (0.45 + small * 0.42)) as i32,
-                    snow,
+                    mix(snow, air, facing.abs() * direct * 0.16),
                 );
             }
             if px % 4 == 0 {
-                c.dot(px, y + 3 + (small * 9.0) as i32, mix(color, rim, 0.49));
+                c.dot(px, y + 3 + (small * 9.0) as i32, mix(lit, rim, 0.49));
             }
         }
     }

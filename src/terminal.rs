@@ -149,22 +149,36 @@ pub struct Metrics {
     generation_samples: Vec<std::time::Duration>,
     encoding_samples: Vec<std::time::Duration>,
     transfer_samples: Vec<std::time::Duration>,
+    capture_samples: bool,
 }
 
 impl Metrics {
+    pub fn with_samples(capture_samples: bool) -> Self {
+        Self {
+            capture_samples,
+            ..Self::default()
+        }
+    }
+
     pub fn record_generation(&mut self, elapsed: std::time::Duration) {
         self.generation += elapsed;
-        self.generation_samples.push(elapsed);
+        if self.capture_samples {
+            self.generation_samples.push(elapsed);
+        }
     }
 
     pub fn record_encoding(&mut self, elapsed: std::time::Duration) {
         self.encoding += elapsed;
-        self.encoding_samples.push(elapsed);
+        if self.capture_samples {
+            self.encoding_samples.push(elapsed);
+        }
     }
 
     pub fn record_transfer(&mut self, elapsed: std::time::Duration) {
         self.transfer += elapsed;
-        self.transfer_samples.push(elapsed);
+        if self.capture_samples {
+            self.transfer_samples.push(elapsed);
+        }
     }
 
     pub fn print(&self, start: std::time::Instant, cpu_start: f64) {

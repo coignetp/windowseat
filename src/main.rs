@@ -54,7 +54,7 @@ fn benchmark(opt: &Options, count: usize) -> Result<()> {
     let mut renderer = Renderer::new(&ride, opt.cache);
     let mut encoder = Encoder::new(opt.encoding);
     let mut rgb = Vec::new();
-    let mut metrics = Metrics::default();
+    let mut metrics = Metrics::with_samples(true);
     let mut sink = std::fs::File::create("/dev/null")?;
     let placement = Placement::fit(opt.resolution, (120, 34), (0, 0));
     let (width, height) = opt.resolution;
@@ -270,7 +270,7 @@ fn ride(opt: &Options) -> Result<()> {
     let mut native = Vec::new();
     let mut renderer = render::LiveView::new(&ride, opt.cache);
     let mut encoder = Encoder::new(opt.encoding);
-    let mut metrics = Metrics::default();
+    let mut metrics = Metrics::with_samples(opt.frames.is_some());
     let mut old = None;
     let mut refresh = true;
     let mut overlay = false;

@@ -202,7 +202,14 @@ impl GroundColors {
             Region::Nordlys => 0x566e64,
             Region::Cyberpunk => 0x465b68,
         };
-        let shade = |hex| mix(rgb(hex), rgb(0x282f43), light.night * 0.68);
+        // Give every ground material the same broad ambient response before
+        // terrain normals add local sun and shade. Cloud and fog attenuation
+        // lower direct light without changing the authored world palette.
+        let direct = light.sunlight * (1.0 - light.cover * 0.62) * (1.0 - light.fog * 0.48);
+        let shade = |hex| {
+            let base = mix(rgb(hex), rgb(0x282f43), light.night * 0.68);
+            mix(base, mix(light.horizon, light.sun, 0.24), direct * 0.10)
+        };
         let grass = mix(shade(natural), shade(0xc0c7ca), weather.accumulation * 0.68);
         Self {
             grass,
@@ -473,12 +480,9 @@ fn paint_terrain(
                 } else {
                     0.0
                 };
-                let air = if shade >= 0.0 {
-                    light.horizon
-                } else {
-                    light.dusk
-                };
-                let surface = mix(surface, air, shade.abs() * (0.12 + light.sunlight * 0.18));
+                let air = if shade >= 0.0 { light.horizon } else { light.dusk };
+                let direct = light.sunlight * (1.0 - light.cover * 0.62) * (1.0 - light.fog * 0.48);
+                let surface = mix(surface, air, shade.abs() * (0.10 + direct * 0.24));
                 let tree_line = match district.region {
                     Region::Alpine => 41.0,
                     Region::Nordlys => 34.0,
