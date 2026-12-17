@@ -86,15 +86,15 @@ pub fn ridges(c: &mut Canvas, district: &District, x: f64, light: Light) {
 fn cyberpunk_skyline(c: &mut Canvas, key: u64, x: f64, light: Light) {
     for y in 103..HORIZON + 12 {
         let rise = 1.0 - (y - 103) as f32 / 47.0;
-        let glow = mix(rgb(0x39263f), rgb(0xb24e75), light.night * 0.62 + 0.20);
+        let glow = mix(rgb(0x39263f), rgb(0xc65383), light.night * 0.72 + 0.24);
         for px in 0..WIDTH {
-            c.blend(px, y, glow, rise * 0.20);
+            c.blend(px, y, glow, rise * 0.33);
         }
     }
     let layers = [
-        (26.0, 174.0, 38.0, 34.0, 0x26374a, 0.58),
-        (17.0, 161.0, 58.0, 55.0, 0x202f42, 0.72),
-        (11.0, 148.0, 78.0, 72.0, 0x172b3b, 0.86),
+        (26.0, 174.0, 38.0, 34.0, 0x4b304a, 0.58),
+        (17.0, 161.0, 58.0, 55.0, 0x3c2842, 0.72),
+        (11.0, 148.0, 78.0, 72.0, 0x2d2039, 0.86),
     ];
     for (layer, (meters_per_pixel, baseline, min_height, height_span, base_color, haze))
         in layers.into_iter().enumerate()
@@ -121,20 +121,21 @@ fn cyberpunk_skyline(c: &mut Canvas, key: u64, x: f64, light: Light) {
                 let dusk = (light.night * 0.76 + light.cover * 0.18).clamp(0.0, 1.0);
                 if occupancy < dusk * 0.72 && (px + room) % 4 != 0 {
                     let color = match room_key % 5 {
-                        0 => rgb(0x50becb),
-                        1 => rgb(0xd66da7),
-                        _ => rgb(0xe4b47a),
+                        0 => rgb(0xe766a5),
+                        1 => rgb(0xb279dc),
+                        _ => rgb(0xf0b66f),
                     };
                     c.dot(px, base - room * 5 - 2, light.haze(color, haze * 0.45));
                 }
             }
-            if lot_key % 13 == 0 && (0.34..0.48).contains(&local) && light.night > 0.14 {
-                let sign = if lot_key & 1 == 0 { 0x4fd1d0 } else { 0xe15c9b };
-                c.rect(px, top + 8, 5, 5, light.haze(rgb(sign), haze * 0.30));
-                c.rect(px + 1, top + 10, 3, 1, rgb(0xffc777));
+            if lot_key % 7 == 0 && (0.34..0.48).contains(&local) && light.night > 0.14 {
+                let sign = if lot_key & 1 == 0 { 0xf13b91 } else { 0xf58248 };
+                c.rect(px, top + 7, 9, 14, light.haze(rgb(sign), haze * 0.12));
+                c.rect(px + 1, top + 9, 6, 2, rgb(0xffd894));
+                c.rect(px + 2, top + 15, 5, 2, rgb(0xffd894));
             }
             if (lot_key >> 7) % 6 == 0 && local < 0.12 {
-                c.rect(px, top - 4, 1, 4, light.haze(rgb(0x5bc0c2), haze * 0.4));
+                c.rect(px, top - 4, 1, 4, light.haze(rgb(0xf078b4), haze * 0.4));
             }
         }
     }
@@ -151,10 +152,10 @@ pub fn cyberpunk_flyers(c: &mut Canvas, key: u64, route_x: f64, seconds: f64, li
             continue;
         }
         let y = 52 + ((id >> 13) % 70) as i32;
-        let cyan = id & 1 == 0;
-        let hull = light.haze(rgb(if cyan { 0x5bcbd0 } else { 0xd467a4 }), 0.08);
-        let lamp = rgb(if cyan { 0xffc777 } else { 0x70e2e0 });
-        c.line((px - 22, y + 3), (px - 5, y + 1), light.haze(rgb(if cyan { 0x42aebd } else { 0xa24783 }), 0.04));
+        let pink = id % 4 != 0;
+        let hull = light.haze(rgb(if pink { 0x8e476f } else { 0x624b79 }), 0.08);
+        let lamp = rgb(if pink { 0xffbc70 } else { 0xff7cbd });
+        c.line((px - 22, y + 3), (px - 5, y + 1), light.haze(rgb(if pink { 0xe14a93 } else { 0xa66ac7 }), 0.04));
         c.polygon(&[(px - 7, y + 2), (px - 3, y - 2), (px + 8, y - 1), (px + 13, y + 2), (px + 7, y + 5), (px - 4, y + 5)], hull);
         c.rect(px + 1, y - 1, 5, 2, rgb(0x28364a));
         c.dot(px + 10, y + 2, lamp);
@@ -163,27 +164,27 @@ pub fn cyberpunk_flyers(c: &mut Canvas, key: u64, route_x: f64, seconds: f64, li
 }
 
 pub fn cyberpunk_reflections(c: &mut Canvas, x: f64, wetness: f32, light: Light) {
-    let strength = wetness.clamp(0.0, 1.0) * (0.18 + light.night * 0.22);
+    let strength = wetness.clamp(0.0, 1.0) * (0.34 + light.night * 0.36);
     if strength < 0.025 {
         return;
     }
-    for row in 0..4 {
-        for px in (0..WIDTH).step_by(13) {
+    for row in 0..6 {
+        for px in (0..WIDTH).step_by(9) {
             let world_cell = (x * 0.11 + f64::from(px) * 0.43 + f64::from(row) * 31.0).floor() as i64;
             let key = hash(world_cell as u64 ^ row as u64 * 0x9e37);
-            if key % 5 == 0 {
+            if key % 4 == 0 {
                 continue;
             }
             let color = match key % 4 {
-                0 => rgb(0x58c6ca),
-                1 => rgb(0xd9659d),
-                _ => rgb(0xe4b77a),
+                0 => rgb(0xf04e9c),
+                1 => rgb(0xb778e8),
+                _ => rgb(0xffb255),
             };
-            let y = 222 + row * 4 + (key % 3) as i32;
-            let width = 2 + ((key >> 8) % 8) as i32;
+            let y = 218 + row * 4 + (key % 3) as i32;
+            let width = 3 + ((key >> 8) % 9) as i32;
             for dx in 0..width {
                 let fade = 1.0 - dx as f32 / width as f32;
-                c.blend(px + dx, y, color, strength * 0.42 * fade);
+                c.blend(px + dx, y, color, (strength * 0.62 * fade).min(0.9));
             }
         }
     }
@@ -395,9 +396,9 @@ pub fn bridge(
 /// Its car motion follows journey time, while the infrastructure remains tied
 /// to the route window rather than to individual render calls.
 pub fn cyberpunk_railway(c: &mut Canvas, light: Light, seconds: f64) {
-    let concrete = light.haze(rgb(0x46525e), 0.12);
-    let edge = mix(concrete, rgb(0x91a0a5), 0.28);
-    let rail = mix(rgb(0x273440), rgb(0x8ac9c7), light.night * 0.52);
+    let concrete = light.haze(rgb(0x463345), 0.12);
+    let edge = mix(concrete, rgb(0xa17b91), 0.28);
+    let rail = mix(rgb(0x332638), rgb(0xe15b9c), light.night * 0.52);
     let deck_y = 157;
     c.rect(0, deck_y, WIDTH, 9, concrete);
     c.rect(0, deck_y, WIDTH, 2, edge);
@@ -412,15 +413,11 @@ pub fn cyberpunk_railway(c: &mut Canvas, light: Light, seconds: f64) {
         - car_width;
     for car in 0..4 {
         let x = offset - car * (car_width + 3);
-        let shell = light.haze(rgb(0x6bb2b4), 0.10);
+        let shell = light.haze(rgb(0x87556f), 0.10);
         c.rect(x, deck_y - 15, car_width, 13, shell);
         c.rect(x + 3, deck_y - 12, car_width - 8, 5, rgb(0x243b4c));
         for window in (x + 5..x + car_width - 6).step_by(7) {
-            let glow = if light.night > 0.45 {
-                rgb(0xe4b879)
-            } else {
-                rgb(0x79c6c7)
-            };
+            let glow = if light.night > 0.45 { rgb(0xffbd73) } else { rgb(0xd58bad) };
             c.rect(window, deck_y - 11, 4, 3, glow);
         }
         c.rect(x + car_width - 2, deck_y - 8, 2, 2, rgb(0xe77db2));
