@@ -57,17 +57,27 @@ impl Timeline {
             print_event(ride, &format!("Weather · {weather}"));
             self.weather = Some(weather);
         }
-        let camera = director::shot(ride, world);
+        let shot = director::decision(ride, world);
+        let camera = shot.camera;
         if self.camera.is_none_or(|(last, _)| last != camera) {
+            let mut cut = at;
             if let Some((last, start)) = self.camera {
-                let length = at - start;
+                // Simulation samples whole seconds. Report the actual cue time
+                // while leaving the event timestamp at the sampled frame.
+                cut -= ride.train_time() - shot.start;
+                let length = cut - start;
                 self.shortest = Some(self.shortest.map_or(length, |old| old.min(length)));
                 self.cuts += 1;
-                print_event(ride, &format!("Cut to {camera} · {last} held {length:.0}s"));
+                let eta = train.next.arrival - shot.start;
+                let event = format!(
+                    "Cut to {camera} · {last} held {length:.3}s · {} at {cut:.3}s · {eta:.3}s to {}",
+                    shot.reason, train.next.name
+                );
+                print_event(ride, &event);
             } else {
                 print_event(ride, &format!("Open on {camera}"));
             }
-            self.camera = Some((camera, at));
+            self.camera = Some((camera, cut));
         }
     }
 
@@ -81,7 +91,7 @@ impl Timeline {
         }
         if let Some(shortest) = self.shortest {
             println!(
-                "{} camera cuts · shortest completed shot {shortest:.0}s",
+                "{} camera cuts · shortest completed shot {shortest:.3}s",
                 self.cuts
             );
         }

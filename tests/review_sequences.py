@@ -4,6 +4,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import shlex
 import struct
 import subprocess
@@ -25,6 +26,8 @@ DAYLIGHT = ("--time", "09:00", "--weather", "clear")
 # These times bracket the seed 1984 train timeline events. Fixed cameras make
 # local continuity changes visible without director dissolves.
 SEQUENCES = (
+    ("storm-launch", "train", "window", 0, 0.18, ("--time", "09:00", "--weather", "storm")),
+    ("woodland-window", "train", "window", 187, 0.9, DAYLIGHT),
     ("director-control", "train", "director", 196, 0.25, ()),
     ("viaduct-entrance", "train", "exterior", 400.5, 0.25, DAYLIGHT),
     ("dusk-weather", "train", "landscape", 96, 0.75, ()),
@@ -143,12 +146,19 @@ def lighting(seconds, night=False):
 
 def shots(world, timelines):
     for seed, events in timelines.items():
-        # The CLI reports a cut on the first whole second after it starts.
-        # Include the preceding second and the full 1.2 s dissolve.
-        cut = next(event for event in events if " · Cut to " in event)
-        h, m, s = map(int, cut.split(" · ")[0].split(":"))
+        cut = next((event for event in events if " · Cut to " in event), None)
+        if cut is None:
+            raise ValueError(f"No Director switch in {world} seed {seed}")
+        exact = re.search(r" at ([0-9.]+)s · ", cut)
+        if exact:
+            # Frame 2, 5 and 8 sample the start, midpoint and end of the blend.
+            start, step = float(exact[1]) - 0.4, 0.2
+        else:
+            # Older builds only report the first whole second after the cut.
+            h, m, s = map(int, cut.split(" · ")[0].split(":"))
+            start, step = h * 3600 + m * 60 + s - 1.25, 0.25
         yield seed, (f"{seed}-director-dissolve", "train", "director",
-                     max(0, h * 3600 + m * 60 + s - 1.25), 0.25, ())
+                     max(0, start), step, ())
     for sequence in SEQUENCES:
         yield SEED, sequence
     for seed in (1984, 1985):

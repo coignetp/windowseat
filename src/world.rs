@@ -25,7 +25,6 @@ macro_rules! define_kinds {
             #[cfg(test)]
             pub const ALL: &[Self] = &[$(Self::$variant),+];
 
-            #[cfg(test)]
             pub const fn name(self) -> &'static str {
                 match self { $(Self::$variant => $label),+ }
             }
