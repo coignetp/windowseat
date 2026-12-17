@@ -73,11 +73,12 @@ pub fn ridges(c: &mut Canvas, district: &District, route_x: f64, panorama: f64, 
                 _ => height,
             };
             let ledges = ((mass * 44.0 + small * 12.0) / 7.0).floor() * 7.0;
-            let y = (base - height - canyon * ledges) as i32;
+            let y = base - height - canyon * ledges;
             profile.push((y, height, small));
         }
         for px in 0..WIDTH {
             let (y, height, small) = profile[px as usize];
+            let y = y as i32;
             let floor = HORIZON + 8 + (layer * 2.0) as i32;
             let left = profile[px.saturating_sub(4).max(0) as usize].0;
             let right = profile[(px + 4).min(WIDTH - 1) as usize].0;
@@ -106,7 +107,8 @@ pub fn ridges(c: &mut Canvas, district: &District, route_x: f64, panorama: f64, 
                     y,
                     1,
                     snow_depth as i32,
-                    mix(snow, air, facing.abs() * direct * 0.16),
+                    mix(lit, mix(snow, air, facing.abs() * direct * 0.16),
+                        smooth((height - 55.0) / 5.0) as f32),
                 );
             }
             if (px - (panorama / meters_per_pixel).round() as i32) % 4 == 0 {
@@ -168,14 +170,18 @@ fn cyberpunk_skyline(c: &mut Canvas, key: u64, x: f64, light: Light) {
                         1 => rgb(0xb279dc),
                         _ => rgb(0xf0b66f),
                     };
-                    c.dot(px, base - room * 5 - 2, light.haze(color, haze * 0.45));
+                    let intensity = smooth(f64::from(dusk * 0.72 - occupancy) / 0.045);
+                    c.blend(px, base - room * 5 - 2, light.haze(color, haze * 0.45), intensity as f32);
                 }
             }
             if lot_key % 7 == 0 && (0.34..0.48).contains(&local) && light.night > 0.14 {
                 let sign = if lot_key & 1 == 0 { 0xf13b91 } else { 0xf58248 };
-                c.rect(px, top + 7, 9, 14, light.haze(rgb(sign), haze * 0.12));
-                c.rect(px + 1, top + 9, 6, 2, rgb(0xffd894));
-                c.rect(px + 2, top + 15, 5, 2, rgb(0xffd894));
+                let intensity = smooth(f64::from(light.night - 0.14) / 0.10) as f32;
+                c.layer((px, top + 7, 9, 14), intensity, |c| {
+                    c.rect(px, top + 7, 9, 14, light.haze(rgb(sign), haze * 0.12));
+                    c.rect(px + 1, top + 9, 6, 2, rgb(0xffd894));
+                    c.rect(px + 2, top + 15, 5, 2, rgb(0xffd894));
+                });
             }
             if (lot_key >> 7) % 6 == 0 && local < 0.12 {
                 c.rect(px, top - 4, 1, 4, light.haze(rgb(0xf078b4), haze * 0.4));
@@ -323,6 +329,24 @@ mod tests {
     use crate::scene::Scene;
     use crate::simulation::Ride;
     use crate::world::World;
+
+    #[test]
+    fn city_lights_fade_across_dusk_thresholds() {
+        for threshold in [0.14, 0.45] {
+            let frame = |night| {
+                let mut light = crate::sky::Light::sunset();
+                light.night = night;
+                let mut c = Canvas::new();
+                cyberpunk_skyline(&mut c, 1984, 420.0, light);
+                cyberpunk_railway(&mut c, light, 12.0, 0.0);
+                c.pixels
+            };
+            let before = frame(threshold - 0.0001);
+            let after = frame(threshold + 0.0001);
+            assert!(before.iter().flatten().zip(after.iter().flatten())
+                .all(|(a, b)| a.abs_diff(*b) <= 3));
+        }
+    }
 
     #[test]
     fn cyberpunk_railway_replays_at_a_fixed_journey_time() {
@@ -484,7 +508,7 @@ pub fn cyberpunk_railway(c: &mut Canvas, light: Light, seconds: f64, travel: f64
         c.rect(x, deck_y - 15, car_width, 13, shell);
         c.rect(x + 3, deck_y - 12, car_width - 8, 5, rgb(0x243b4c));
         for window in (x + 5..x + car_width - 6).step_by(7) {
-            let glow = if light.night > 0.45 { rgb(0xffbd73) } else { rgb(0xd58bad) };
+            let glow = mix(rgb(0xd58bad), rgb(0xffbd73), smooth((f64::from(light.night) - 0.35) / 0.20) as f32);
             c.rect(window, deck_y - 11, 4, 3, glow);
         }
         c.rect(x + car_width - 2, deck_y - 8, 2, 2, rgb(0xe77db2));
