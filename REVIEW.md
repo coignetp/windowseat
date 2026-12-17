@@ -77,3 +77,60 @@ review and physical device measurements against the 100 ms goal remain
 open. The local review sampled frames across the six-view clips. It did
 not exhaustively classify every flagged pair. Use the replay commands in
 `target/plan-review/metrics.json` for individual frames.
+
+## Four-world silhouette pass
+
+The release build produced 32 matched captures with `scripts/world_review.py`.
+A second export matched every PNG byte for byte. Local sets are in
+`target/world-art-before` and `target/world-art-after`. The locked Rust
+suite passed 100 tests with seven ignored.
+
+| Comparison | Observation | Remaining check |
+| --- | --- | --- |
+| Alpine 1985 landscape | Two snowy summits frame a darker saddle. | Watch snow edges during fast travel. |
+| Nordlys 1985 landscape | The low right headland leaves a sliver of distant shore. | Check separation in fog. |
+| Cyberpunk 1984 landscape | Lower roofs open sky above the elevated train. | Check narrow crowns in motion. |
+| Komorebi 1984 window | The lit eave reads best at 480×270. | The window crops the shelter at 320×180. Seed 1985 misses it entirely at 560 s. |
+
+The daylight driver samples around 539.5 s show the full Komorebi roof.
+Half-second samples are available in `target/world-art-motion`. Real-time
+playback in Ghostty and the browser remains unverified.
+
+## Regional houses
+
+The architecture pass took about six minutes of elapsed workspace time,
+including checks. The 180 minutes in the planning document was an overestimate.
+The starting binary included the previous silhouette work. The eight
+30-minute timelines matched that binary byte for byte.
+
+Run `cargo build --release --locked` and `python3 -B tests/review_houses.py`.
+Open `target/plan-review/houses/sheet.png` for near and far sprites with
+day and night lighting. Rows follow world order below. The same directory
+contains the two-seed landscape views at 320×180 and 480×270.
+
+| World | Seed 1984 seconds | Seed 1985 seconds | Generation p95 ms before → after |
+| --- | ---: | ---: | ---: |
+| Komorebi | 64 | 83 | 4.02 → 3.88 |
+| Alpine | 416 | 1760 | 3.92 → 3.91 |
+| Nordlys | 94 | 1397 | 3.81 → 3.85 |
+| Cyberpunk | 54 | 54 | 4.73 → 4.70 |
+
+Times are medians of three alternating 90-frame benchmarks per binary at
+the seed 1984 pins with clear weather, 09:00 start, landscape and default
+native benchmark resolution. Small differences overlap run-to-run variation.
+
+The release script passed 101 tests with eight ignored, temporary installation,
+PTY smoke and simulation. The WASM build and Node viewer test passed. Forcing
+both Komorebi variants to use the same shape failed the new mask test at
+half scale. Restoring variant selection passed it again.
+
+Walking checks sampled seed 1984 at 500 m intervals from 500 to 14500 m,
+with origin time 450 s and capture time 456 s. Cyberpunk storefronts are
+visible at 5500 m in landscape. The rural shore path often hides all but
+roofs behind terrain, including in side views. Improving sight lines needs
+a separate terrain or path review. No lots or collision bounds changed.
+
+An isolated headless Chrome run used the built viewer with a temporary
+seek hook and frame counter. All eight landscape clips drew 600–601 frames
+in ten seconds each. Midpoint screenshots were sampled. This does not
+establish frame pacing on a physical display or in Ghostty.

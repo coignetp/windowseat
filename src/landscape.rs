@@ -60,6 +60,18 @@ pub fn ridges(c: &mut Canvas, district: &District, route_x: f64, panorama: f64, 
                 + land * layer * 11.0)
                 * if layer > 1.0 { 0.57 + land * 0.50 } else { 1.0 };
             let height = 18.0 - layer * 4.0 + relief * 0.72;
+            // Shape the silhouette in panorama coordinates so it travels with its layer.
+            let height = match district.region {
+                Region::Alpine if layer < 2.0 => {
+                    let crest = 1.0 - (noise(key ^ 811, position / 680.0) * 2.0 - 1.0).abs();
+                    height + (crest * 24.0 - 9.0) * (1.0 - layer * 0.35)
+                }
+                Region::Nordlys => {
+                    let inlet = smooth(noise(key ^ 921, position / 880.0));
+                    height * (1.0 - inlet * (0.25 + layer * 0.24))
+                }
+                _ => height,
+            };
             let ledges = ((mass * 44.0 + small * 12.0) / 7.0).floor() * 7.0;
             let y = (base - height - canyon * ledges) as i32;
             profile.push((y, height, small));
@@ -84,11 +96,16 @@ pub fn ridges(c: &mut Canvas, district: &District, route_x: f64, panorama: f64, 
                     district.region.material(Material::MountainSnow),
                     depth * 0.70,
                 );
+                let snow_depth = if district.region == Region::Alpine {
+                    (height - 51.0) * (0.56 + small * 0.36)
+                } else {
+                    (height - 53.0) * (0.45 + small * 0.42)
+                };
                 c.rect(
                     px,
                     y,
                     1,
-                    ((height - 53.0) * (0.45 + small * 0.42)) as i32,
+                    snow_depth as i32,
                     mix(snow, air, facing.abs() * direct * 0.16),
                 );
             }
@@ -125,7 +142,16 @@ fn cyberpunk_skyline(c: &mut Canvas, key: u64, x: f64, light: Light) {
             if local > building_width {
                 continue;
             }
-            let height = min_height + f64::from(unit(lot_key ^ 14)) * height_span;
+            // Sample once per lot to keep roofs level across a district's height gradient.
+            let cluster = noise(key ^ 0x917, lot as f64 / 3.5);
+            let height = (min_height + f64::from(unit(lot_key ^ 14)) * height_span)
+                * (0.58 + cluster * 0.48);
+            let setback = (local / building_width - 0.5).abs();
+            let height = if layer > 0 && lot_key & 3 == 0 {
+                height + if setback < 0.18 { 14.0 } else if setback < 0.34 { 7.0 } else { 0.0 }
+            } else {
+                height
+            };
             let top = (baseline - height) as i32;
             let base = baseline as i32;
             let wall = light.haze(mix(rgb(base_color), rgb(0x301f38), light.night * 0.38), haze);

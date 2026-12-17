@@ -1,4 +1,5 @@
 mod city;
+mod houses;
 use crate::random::{hash, unit};
 use crate::pixels::{mix, rgb, Canvas, Color};
 use crate::presets::Region;
@@ -94,18 +95,20 @@ impl Sprite {
                 self.rect(c, x, y, 1, 1, warm_leaf);
             }
         } else if matches!(region, Region::Alpine | Region::Nordlys) {
-            let slant = (key % 7) as i32 - 3;
+            let windswept = region == Region::Nordlys;
+            let slant = if windswept { 3 + (key % 4) as i32 } else { 0 };
             let peak = -43 - (key % 12) as i32;
             for step in (0..5).rev() {
                 let x = slant * (5 - step) / 5;
                 let top_y = peak + step * 6;
                 let width = 4 + step * 2;
+                let left = if windswept { width * 2 / 3 } else { width };
                 self.poly(
                     c,
                     &[
                         (x, top_y),
-                        (x - width, top_y + 16),
-                        (x - width + 4, top_y + 15),
+                        (x - left, top_y + 16),
+                        (x - left + 4, top_y + 15),
                         (x - 2, top_y + 18),
                         (x + width - 3, top_y + 16),
                         (x + width, top_y + 18),
@@ -148,62 +151,6 @@ impl Sprite {
             let y = -4 - ((key >> 15) % 12) as i32;
             self.line(c, (x / 3, 0), (x, y), dark);
             self.line(c, (x, y + 3), (x + 1, y), gold);
-        }
-    }
-
-    pub fn house(self, c: &mut Canvas, region: Region, light: Light, key: u64) {
-        let (wall, roof) = match region {
-            Region::Alpine => (0xc8ad89, 0x6b514a),
-            Region::Nordlys => (0xaf6357, 0x465564),
-            Region::Komorebi => (0xd0a47c, 0x51465f),
-            Region::Cyberpunk => (0x85939a, 0x465b68),
-        };
-        let house = |hex| light.haze(mix(rgb(hex), rgb(0x273148), light.night * 0.80), 0.22);
-        let wall = house(wall);
-        let tile = house(roof);
-        let tint = mix(tile, light.glow, 0.26 - light.night * 0.14);
-        let shadow = house(0x46364c);
-        let dusk = 0.24 + unit(key ^ 972) * 0.17;
-        let window = mix(
-            house(0x566373),
-            mix(rgb(0xd79c6f), light.sun, 0.26),
-            crate::world::smooth(f64::from(light.night - dusk) / 0.12) as f32,
-        );
-        let peak = -25 - (key % 6) as i32;
-        let roof = [
-            (-25, -14),
-            (-20, -16),
-            (-10, peak),
-            (10, peak),
-            (22, -17),
-            (25, -16),
-            (26, -14),
-        ];
-        self.rect(c, -21, -15, 43, 15, wall);
-        self.rect(c, -21, -15, 6, 15, mix(wall, shadow, 0.42));
-        self.rect(c, -22, -2, 45, 2, shadow);
-        self.poly(c, &roof, tile);
-        for dy in (peak + 3..-14).step_by(3) {
-            let span = 10 + (dy - peak);
-            self.line(c, (-span, dy), (span, dy), tint);
-            for x in (-span + 1..span).step_by(4) {
-                self.rect(c, x, dy + 1, 1, 1, shadow);
-            }
-        }
-        self.line(c, (-11, peak), (10, peak), tint);
-        self.line(c, (-25, -14), (26, -14), shadow);
-        self.rect(c, -5, -11, 9, 10, shadow);
-        self.rect(c, -4, -10, 7, 6, window);
-        self.rect(c, -1, -10, 1, 6, tile);
-        for x in [-17, 9] {
-            self.rect(c, x, -11, 9, 6, shadow);
-            self.rect(c, x + 1, -10, 7, 4, window);
-            self.rect(c, x + 4, -10, 1, 4, tile);
-            self.rect(c, x - 1, -5, 11, 1, tint);
-        }
-        if key % 4 == 0 {
-            self.rect(c, 5, peak - 7, 4, 8, shadow);
-            self.rect(c, 4, peak - 8, 6, 2, tint);
         }
     }
 
@@ -481,7 +428,7 @@ impl Sprite {
                 self.rect(c, -26, -21, 46, 16, timber);
                 self.rect(c, -23, -19, 29, 11, glass);
                 for x in [-23, -14, -5, 4] {
-                    self.rect(c, x, -19, 1, 11, beam);
+                    self.rect(c, x, -19, 1, 11, mix(beam, glass, 0.35));
                 }
                 self.poly(
                     c,
@@ -489,7 +436,9 @@ impl Sprite {
                     tile,
                 );
                 self.line(c, (-30, -29), (21, -31), timber);
-                self.line(c, (-35, -22), (30, -22), beam);
+                let shade = mix(beam, rgb(0x171728), 0.52);
+                self.rect(c, -35, -22, 65, 2, shade);
+                self.line(c, (-35, -23), (30, -23), mix(tile, sign, 0.62));
                 self.line(c, (-29, -25), (25, -27), mix(tile, beam, 0.38));
             }
             Region::Alpine => {
