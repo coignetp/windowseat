@@ -113,10 +113,10 @@ Usage
 
 Scenery
   --seed N                         Choose a seed for a reproducible ride
-  --world WORLD                    komorebi, alpine, nordlys, cyberpunk
+  --world WORLD                    {worlds}
   --weather WEATHER                {weather}
   --time HH:MM                     Initial local time, default 17:30
-  --camera CAMERA                  window, carriage, driver, exterior
+  --camera CAMERA                  {cameras}
   --at SECONDS|HH:MM:SS             Seek to an elapsed travel time
   --train-offset SECONDS           Align the railway timetable after boarding
   --still                          Hold the viewpoint and clock while waves and clouds move
@@ -149,8 +149,8 @@ Review
   --uncached                       Rebuild the sky on every frame
 
 Controls
-  1–4 choose a camera. Tab shows the route, Space pauses, Q exits.
-  While exploring, 1 looks ahead, 2 right, 3 left, 4 low, 5 high and 6 resets the view.
+  1–6 select cameras in the order listed above.
+  Tab shows the route, Space pauses, Q exits.
   Left and Right seek 30s. Up and Down change rate.
   G cycles worlds, N starts a new seed, B bookmarks, S exports a PNG.
   T, W, D and A transfer to train, walking, driving and sailing.
@@ -194,7 +194,11 @@ pub fn parse() -> Result<Option<(Options, State)>> {
                     .map(|entry| entry.id.to_string())
                     .collect::<Vec<_>>()
                     .join(", ");
-                print!("{}", HELP.replace("{weather}", &weather));
+                let help = HELP
+                    .replace("{worlds}", &crate::presets::Region::choices())
+                    .replace("{cameras}", &crate::presets::Camera::choices())
+                    .replace("{weather}", &weather);
+                print!("{help}");
                 return Ok(None);
             }
             "train" | "walk" | "drive" | "sail" => mode = Some(arg.parse()?),
@@ -355,21 +359,13 @@ pub fn parse() -> Result<Option<(Options, State)>> {
     };
     if let Some(seed) = seed.or_else(|| (!saved).then(fresh_seed)) {
         if ride.seed != seed {
-            ride.train_offset = 0.0;
-            ride.transfer = None;
-            ride.navigation = None;
-            ride.contact = None;
-            ride.yielding.clear();
+            ride.reset_route();
         }
         ride.seed = seed;
     }
     if let Some(region) = region {
         if ride.region != region {
-            ride.train_offset = 0.0;
-            ride.transfer = None;
-            ride.navigation = None;
-            ride.contact = None;
-            ride.yielding.clear();
+            ride.reset_route();
         }
         ride.region = region;
     }

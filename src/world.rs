@@ -567,25 +567,12 @@ impl World {
             };
             let settled = near(LandmarkKind::Village)
                 || stations.iter().any(|station| (station.x - x).abs() < 530.0);
-            // Keep towers reachable even before a world-specific city landmark
-            // progression is selected. This rare keyed site is stable on replay.
-            let city_lot = self.region == Region::Cyberpunk && i >= 66;
-            let city = city_lot || near(LandmarkKind::City) || chance > 0.995;
+            let city = near(LandmarkKind::City) || chance > 0.995;
             let wet = self.water(x) > 0.7;
             let kind = if self.region == Region::Cyberpunk {
-                match chance {
-                    t if t < 0.46 => FeatureKind::Tower,
-                    t if t < 0.64 => FeatureKind::House,
-                    _ => FeatureKind::Person,
-                }
+                city_feature(chance)
             } else if city {
-                if city_lot {
-                    if chance < 0.64 {
-                        FeatureKind::Tower
-                    } else {
-                        FeatureKind::House
-                    }
-                } else if chance > 0.995 {
+                if chance > 0.995 {
                     FeatureKind::Tower
                 } else {
                     match chance {
@@ -800,4 +787,12 @@ fn feature_candidate(map: Geography, feature: &Feature) -> Option<PlacementCandi
         clearance,
         priority,
     })
+}
+
+fn city_feature(chance: f32) -> FeatureKind {
+    match chance {
+        t if t < 0.46 => FeatureKind::Tower,
+        t if t < 0.64 => FeatureKind::House,
+        _ => FeatureKind::Person,
+    }
 }

@@ -3,6 +3,10 @@ use crate::pixels::{mix, rgb, Canvas, Color, HEIGHT, WIDTH};
 
 pub const HORIZON: i32 = 138;
 
+// Preserve the original generation 3 wave offsets down to pixel rounding.
+#[allow(clippy::approx_constant)]
+const WAVE_PHASE_RANGE: f32 = 6.283;
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct Light {
     pub zenith: Color,
@@ -265,7 +269,7 @@ pub fn waves(c: &mut Canvas, light: Light, seed: u64, seconds: f64, distance: f6
         let count = 22 - (depth * 13.0) as u64;
         for i in 0..count {
             let key = hash(seed ^ (row as u64).wrapping_mul(65537) ^ i);
-            let phase = wave + unit(key ^ 55) * 6.283;
+            let phase = wave + unit(key ^ 55) * WAVE_PHASE_RANGE;
             let x = (unit(key) * 536.0 - motion + phase.sin() * (1.0 + depth * 6.0))
                 .rem_euclid(536.0) as i32
                 - 28;
@@ -291,7 +295,7 @@ pub fn waves(c: &mut Canvas, light: Light, seed: u64, seconds: f64, distance: f6
                 let spread = 8.0 + depth * 61.0;
                 for i in 0..(2 + (depth * 4.0) as u64) {
                     let key = hash(seed ^ 0xabba ^ (row as u64) * 251 ^ i);
-                    let phase = reflection + unit(key ^ 28) * 6.283;
+                    let phase = reflection + unit(key ^ 28) * WAVE_PHASE_RANGE;
                     let offset = (unit(key) + unit(key ^ 13) - 1.0) * spread * 2.0
                         + phase.sin() * (1.0 + depth * 10.0);
                     let width = 2 + (unit(key ^ 45) * (5.0 + depth * 23.0)) as i32;

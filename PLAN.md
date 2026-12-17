@@ -1,127 +1,158 @@
-# Windowseat roadmap
+# Windowseat development roadmap
 
-**First, make the ride audible.** A listener should hear the train slow into Hinode Harbor, pick out rain on the shelter during the stop and hear the wheels gather speed again. Keep playback silent by default.
+**Start by making Cyberpunk selectable in the browser.** The Rust engine already supports four worlds. The browser menu still has three, so pressing G skips Cyberpunk. Fix that visible gap first, then make the next world easier to add by giving the catalog, simulation and presentation code clear owners.
 
-**Next, prepare a fourth world.** New worlds are in scope. Start with `cyberpunk`, a dense city of elevated railways, apartment towers, lit shops and canals. The first deliverable is one replayable city journey with a measured rendering cost. Use that journey to decide how to expand the world.
+The next player-facing goals are a station stop you can recognize by sound and a city journey with a distinct canal crossing and market arrival. Use those improvements to exercise the shared engine. Defer a fifth world until adding content no longer requires keeping independent lists in sync.
 
-## 1. Make native audio follow the journey
+## Starting point
 
-Today `src/main.rs` checks audio every 400 ms, but `src/audio.rs` hands a 16-second WAV to macOS `afplay` and waits for it to finish. A train can stop while its wheels keep sounding. Fix that before layering in individual effects.
+At revision `e6c1dd7`, generation 3, the following work is already in place.
 
-- [ ] Record the current Komorebi approach, stop and departure using the reference journey below. Mark braking, standstill and first movement against the simulation timeline. Save a dry take and a drizzle take at the same volume.
-- [ ] Separate synthesis from output. Feed a mixer journey time, distance, speed, travel mode, weather conditions and nearby scene features. Render short blocks into either a test buffer or a continuous native output stream. Keep file operations and device startup off the render loop.
-- [ ] Carry oscillator phase, noise state and gain ramps across blocks. Start with a target of 100 ms or less from a change in motion to an audible response. Measure latency and underruns during a camera dissolve and a busy station approach.
-- [ ] Keep M and −/+ as master controls. Pause and mute must silence queued sound. On resume or seek, rebuild ongoing sounds at the destination and discard stale events. Release output on quit and let the ride continue if the device fails.
-- [ ] Keep simulation, PNG export and default playback free of device startup and temporary audio files. Keep the mixer testable without speakers. Leave browser playback for a separate decision.
-
-**Ready for effects when** the wheel rhythm stops with the train, volume changes are smooth and a minute of steady motion crosses the old 16-second boundaries without a gap or click.
-
-## 2. Build the sound effects in listening order
-
-Add one layer at a time. Save isolated tracks and the full mix so a reviewer can identify which layer masks a quieter cue.
-
-| Order | Sound | Trigger and behavior |
+| Area | What works | What still needs attention |
 | --- | --- | --- |
-| 1 | Rail joints and rolling vibration | Space the paired wheel taps by distance traveled. Thin out the low rumble as speed falls. Keep a quiet carriage hum at rest. |
-| 2 | Brakes, doors and departure | Fade in brake friction during deceleration. Play a soft door release once at a scheduled stop and a latch before departure. Skip both on an unscheduled halt. |
-| 3 | Weather and shelter | Use wind and precipitation from `src/weather.rs`. Blend diffuse rain into distinct roof taps near cover. Let snow soften the mix. |
-| 4 | Passing scenery | Anchor bridge resonance, passing traffic and platform ambience to route positions. Fade each source with distance and soften exterior sounds inside the carriage. |
-| 5 | Transfers | Crossfade to footsteps, tire noise or hull wash as travel mode changes. Match cadence to motion and retire the previous vehicle’s sounds. |
+| Worlds | Komorebi, Alpine, Nordlys and Cyberpunk have Rust presets, native cycling and review sequences. | The README and HTML menu omit Cyberpunk. Rust, HTML and Python repeat world lists. |
+| Views | Native rendering supports window, carriage, landscape, driver, exterior and director. | The WebAssembly adapter and browser menu expose window, carriage, driver and exterior. |
+| Engine | Both entry points use the same Rust source files. A sampled scene feeds pixel art and diagnostics. | The binary and library each declare core modules. A change to shared code can require two sets of wiring and tests. |
+| Audio | A persistent CPAL mixer follows speed, mode, wind, precipitation and volume. Playback starts silent. | Scheduled cues, shelter acoustics, transfer transitions and device latency still need work. |
+| Art | Regional stations, lighting, city towers, flying taxis and wet neon accents exist. | Review motion across cameras, locate the canal reveal and refine the market foreground. |
 
-- [ ] Schedule brief sounds when journey time crosses an event. Key each occurrence by journey, location and event type so two cameras sharing a scene cannot trigger it twice. Handle a skipped update separately from a deliberate seek.
-- [ ] Vary taps and impacts with stable seeded choices independent of visual randomness. Limit simultaneous sources and reserve headroom for a passing vehicle in heavy rain.
-- [ ] Render the same segment at 15, 30 and 60 simulation updates per second. Compare event counts and onset times, check peaks before clipping and test pause, direct seek, reload and repeated camera switches around a stop.
-- [ ] Extend `tests/pty_smoke.py` for mute, cleanup and unavailable output. Run `cargo test --locked` and listen through a full leg on headphones and laptop speakers.
+## Delivery order
 
-**Ready for city work when** a listener can distinguish approach, dwell and departure without watching, a camera cut never repeats a door cue and the rain stays audible between wheel taps. Record any distracting repetition during a longer ride.
-
-## 3. Prepare the cyberpunk world
-
-### Map the integration points
-
-- [ ] Trace `Region` from `src/presets.rs` through CLI help, save and replay, world cycling, WebAssembly and the browser selector. Inventory hard-coded lists and numeric IDs. Preserve the existing names and ordering when adding `cyberpunk`.
-- [ ] Capture generation 3 reference journeys for Komorebi, Alpine and Nordlys. Compare station times, seeded placement and matching frames after shared changes. Give city blocks their own random inputs so adding a rooftop detail cannot move a station.
-- [ ] Define the city’s materials, weather choices, station names and route features. Test the palette in bright daylight first. The skyline, track and platforms should read with every artificial light switched off.
-
-### Compose one trip from the outskirts to the center
-
-| Stretch | Buildings and sight lines | Light and sound |
+| Milestone | First reviewable change | Dependency |
 | --- | --- | --- |
-| Depot departure | Low workshops, water tanks and exposed service tracks give a first glimpse of distant towers. | Warm maintenance bays, transformer hum and sparse wheel echoes |
-| Residential canyon | Staggered apartment slabs crowd the line. Balconies, rooftop ducts and skywalks break up long facades. | Patches of occupied windows, laundry terraces in shadow and muffled traffic below |
-| Canal crossing | Open a gap between blocks to reveal a stepped skyline and an elevated interchange across the water. | Broken vertical reflections, bridge vibration and a brief release from street noise |
-| Market station | Stack shops under the viaduct and offices behind the platform. Keep a clear strip around the station name. | Cyan storefronts, amber platform lamps, occasional pink signs and rain on metal awnings |
+| 1. Restore browser access | Select and cycle through all four worlds | Can ship immediately |
+| 2. Unify the catalog | Generate browser choices and test native ordering from Rust | Pin existing IDs in milestone 1 |
+| 3. Share the engine | Run one replay through library and native entry points | Capture reference cases before moving code |
+| 4. Make stops audible | Play one door release at a scheduled arrival | Requires a tested journey event source |
+| 5. Finish the city journey | Reproduce and review one canal crossing | Scouting can begin immediately. Use the shared scene for new objects |
+| 6. Prove extensibility | Add one regional detail through the documented workflow | Use findings from the city and sound work |
 
-Pin the entry, widest view and exit of the canal crossing plus the market stop on one seed. Replay a second seed to check that the reveal survives changes in block width and tower height.
+Keep structural moves and intentional changes to the ride in separate pull requests. A contributor should be able to review a refactor by replaying the same journey before and after it.
 
-### Prototype density and lighting
+## 1. Restore browser access and pin compatibility
 
-- [ ] Generate lots in world coordinates with stable building IDs, setbacks, height ranges and roof profiles. Reserve space for track curves, platforms, roads and water before placing buildings. Check both sides of chunk boundaries.
-- [ ] Draw distant towers as grouped silhouettes, middle blocks as facade grids and nearby shops with authored signs, pipes, vents and awnings. Share geometry across cameras. Drop fine window detail with distance before it starts to shimmer.
-- [ ] Seed window occupancy by building, floor and room. Fade lights through dusk in groups. Leave whole floors dark and keep large signs sparse. Check that stationary windows stay fixed during motion, seeks and camera changes.
-- [ ] Draw most windows as bright pixels. Reserve light pools for nearby fixtures, limit their reach and hide them behind solid walls. Reflect signs on exposed wet streets and water. Keep covered paving dry and route signals legible.
-- [ ] Reuse the sound mixer for ventilation fans, elevated traffic and sheltered markets. Group distant sources by block and cap nearby voices. Listen for changes at the canal and under the viaduct.
+- [ ] Add Cyberpunk with value 3 to `web/index.html`. Update the README introduction, G shortcut and browser instructions. Describe the four current browser views accurately.
+- [ ] Build the viewer with `./scripts/build-wasm.sh` after installing the `wasm32-unknown-unknown` target. Serve `target/wasm` over HTTP. Select Cyberpunk directly, pause, change worlds and cycle with G through the wrap back to Komorebi. Confirm each change redraws while paused and preserves seed and elapsed time.
+- [ ] Add a regression test that checks the HTML option values against the Rust browser mapping. Verify the selected region in the engine as well as the menu text. A stale menu must fail the test.
+- [ ] Record the existing numeric contracts before changing the adapter. World IDs 0–3 mean Komorebi, Alpine, Nordlys and Cyberpunk. Camera IDs 0–3 mean window, carriage, driver and exterior. Preserve the existing handling of invalid input in a separate test.
 
-### Review before expanding the city
+**Complete when** a fresh browser build can show the market skyline, G visits every world once per cycle and removing one option causes a test failure.
 
-- [ ] Benchmark the busiest existing station and the market approach on the same machine. Record median and 95th-percentile frame times, peak memory, visible buildings, active lights and audio underruns. Profile dry daylight and rainy night with lights toggled.
-- [ ] Review moving clips at 320×180 in Ghostty and 480×270 in the browser. Inspect all six cameras for flicker, repeated towers, signs obscuring the platform, clipping and sudden changes as chunks load.
-- [ ] Verify selection, save, reload and replay for all four worlds. Attach the city replay commands, comparison clips, sound samples and performance results. Resolve any missed frame budget or regressions in existing journeys before adding more districts.
+## 2. Give presets one source of truth
 
-## Existing visual follow-ups
+- [ ] Extend the preset definitions in `src/presets.rs` with ordered iteration, display labels and explicit browser IDs. Keep the existing CLI spellings and serialized names. Make browser ordering independent of enum declaration order.
+- [ ] Use the ordered regions in `Ride` cycling in `src/simulation.rs` and derive the world list in `src/cli.rs` help. Keep the existing behavior that resets manual exploration on a world change.
+- [ ] Replace the local string arrays in `BrowserEngine::frame` in `src/lib.rs` with typed lookups. Append landscape and director as IDs 4 and 5 after checking projection and dissolves at 480×270.
+- [ ] Have a small native build helper emit the catalog as JSON. Let `scripts/build-wasm.sh` embed it in the generated HTML and let `tests/review_sequences.py` read the same output. Keep the browser distribution to two files. Fail the build on duplicate IDs, missing labels or a missing template marker.
+- [ ] Replace the temporary HTML parity test with a check of the built viewer. Keep an independent expected mapping for existing IDs so a coordinated accidental reorder still fails.
 
-Lighting, regional station layouts and regional landscape details are complete. Keep the remaining composition and shelter work independent of the sound and city milestones. The [world art plan](WORLD_ART_PLAN.md) records the regional art direction.
+**Complete when** every preset round-trips through parsing and display, all worlds survive native save and reload, and the review tool and browser discover a new test entry without edits to Python or JavaScript. Document any intentionally unsupported views.
 
-### Reference journey
+## 3. Make the shared engine easier to change
 
-Use Komorebi, seed 1984, generation 3. The clock advances during travel. Starting at 14:30 puts arrival at 18:06 local time. Repeat with a 06:00 start for daylight and 17:30 for night. Use clear weather and drizzle at the same time to isolate wet surfaces.
+### Capture behavior before moving modules
 
-| Elapsed time | Camera | What to inspect |
+- [ ] Extend the existing checks in `src/checks/` with a small table of journeys covering each world, a chunk boundary, a stop, a camera dissolve and a manual transfer. Use seed 1984 for review and 1985 to catch assumptions tied to one route.
+- [ ] For each case compare direct seek, forward playback and save/reload where supported. Record route position, schedule, accepted feature keys, ground or water anchors and camera cue. Compare identical native frames within the same build environment. Use scene values for cross-platform comparisons.
+- [ ] Preserve the distinction between shared moments and saved sessions. The CLI currently requires the exact generation. Persistence upgrades supported older saves and rejects zero or future generations. Add fixtures for each path before touching either format.
+
+### Move one responsibility at a time
+
+| Owner | Responsibility | First extraction |
 | --- | --- | --- |
-| 00:08:59.5–00:09:01 | Driver | Track clearance, platform edge and shelter approach |
-| 00:09:20 | Window and landscape | Sign readability, roof shadow and reflections during the stop |
-| 00:09:39–00:09:55 | Exterior | Platform end, changing occlusion and return to open scenery |
-| 00:20:22–00:20:58 | Window | Kogane Harbor against Hinode Harbor under matching local light |
+| Library | Ride state, advancing time, sampling and rendering | Expose a narrow API around the existing `Ride`, `Engine`, `Scene` and `Renderer`. Move the browser adapter into its own module. |
+| Native binary | CLI, terminal input, persistence, CPAL and Kitty output | Import the library API from `src/main.rs`. Remove duplicate module declarations as callers migrate. |
+| World generation | Seeded geography, station schedule, placement and stable identities | Extract the Cyberpunk lot rules from `World::chunk` into a focused function with explicit inputs. Preserve candidate order and random draws. |
+| Scene sampling | Resolve placement, terrain support, weather and animation once per journey instant | Reuse sampled shelter and station data across views and audio. Keep device handles out of the scene. |
+| Presentation | Projection, palette, sprites, diagnostic overlays and audio synthesis | Split city facade drawing from shared sprite primitives. Keep the diagnostic renderer usable for inspecting anchors. |
 
-For a daylight comparison at 09:44 local time, capture 00:09:20 with a 06:00 start and 00:20:40 with a 01:28 start. Confirm event times with the timeline before reusing them with another seed, world or generation.
+Follow [the renderer contract](RENDERERS.md). A new physical object gets its identity and position before projection. A camera can simplify its appearance at a distance. It cannot move it to improve the composition. Both sides of a director dissolve must observe the same sampled instant.
 
-### Pin one landscape opening per world
+- [ ] Move shared tests to the library and keep terminal, save-file and device tests with the binary. Check test coverage by behavior as duplicate executions disappear.
+- [ ] Build native and WebAssembly targets after each extraction. Keep native dependencies behind the existing Cargo target boundary. Narrow the library-wide dead-code allowance once ownership is clear.
+- [ ] Keep generation 3 stable during refactors. For a deliberate change to seeded layout or schedules, document the replay impact, decide whether to bump `GENERATION` and supply migration and rejection tests before merging.
 
-Choose a suitable existing route location for each composition. Preserve seeded geography; if the proposed feature is absent, use a comparable local view. Record the opening start, widest point and end in elapsed seconds.
+**Complete when** the binary consumes the library, a shared simulation change needs one implementation and one set of core tests, and the reference journeys retain their schedules, anchors and expected images.
 
-| World | Before the opening | Main view | How the view closes |
-| --- | --- | --- | --- |
-| Komorebi | Cedar trunks and short garden fences | A low field edge leaves a strip of bay visible beyond it | Roofs lead into the harbor |
-| Alpine | A wooded cut with a low retaining wall | A gap reveals the lake curve and bridge supports | A rising meadow brings the foreground back gradually |
-| Nordlys | A sheltered slope with scattered pine | A low headland exposes open water against a distant ridge | A jetty and sheds introduce the next settlement |
+## 4. Make the journey audible
 
-Review each pinned opening in landscape and driver views at normal speed. The distant subject should remain recognizable through the opening. Repeat on a second seed per world to catch repeated spacing, abrupt density changes or obstructed views. Save the elapsed time and replay details for each defect.
+Start with the existing mixer in `src/audio.rs`. Use Komorebi, seed 1984, starting at 14:30. Listen from 539.5 to 595 elapsed seconds in clear weather and drizzle at equal volume. The train reaches Hinode Harbor around 541 seconds and leaves around 579 seconds.
 
-### Optional shelter eave drip
+- [ ] Derive scheduled events from the interval between consecutive journey times. Begin with a single door release. Identify an occurrence by journey, stop, visit and cue type. A slow update should deliver crossed events once. A seek, reload or world change should discard stale events and reconstruct continuous sounds.
+- [ ] Pass continuous controls and a bounded queue of timed cues to the audio callback. Keep file access, allocation and blocking waits out of the callback. Count dropped events and underruns. Prioritize station cues over incidental ambience when capacity is exhausted.
+- [ ] Add brake friction during deceleration and a latch before scheduled departure. Verify that an unscheduled halt produces neither door cue. Check wheel spacing against distance at different playback speeds and preserve quiet carriage ambience at rest.
+- [ ] Blend exterior rain into roof taps using sampled cover. Add bridge resonance and market traffic with distance falloff. Crossfade to footsteps, tire noise and hull wash on transfers. Give sound variation independent seeded inputs so an extra voice cannot change scenery.
+- [ ] Render isolated layers and the full mix into test buffers at 15, 30 and 60 simulation updates per second. Compare cue counts and onset times, inspect peaks and listen across a minute of steady motion. Switch cameras during arrival and pause just before departure.
+- [ ] Exercise M, volume, pause, quit and device failure in native smoke tests. Verify unattended simulation, PNG export and default silent playback never open a device. Keep browser audio outside this milestone.
 
-- [ ] Prototype one drip from a shelter eave during drizzle. Anchor it to the roof, stop it at the paving and stop emission when the rain clears. Derive phase from journey time and stable shelter identity.
-- [ ] Compare equal-length clips with and without the effect. Keep it only if it makes the rain easier to perceive without drawing attention away from the station. The lighting and station work can ship without it.
+**Complete when** a listener can distinguish braking, dwell and departure without watching, a dissolve never duplicates a cue and mute leaves no queued sound on resume. Measure response during a busy approach and dissolve against a proposed 100 ms target. Report the device, buffer size, latency and underruns separately from offline mixer results.
 
-| State | Expected behavior |
+## 5. Finish one Cyberpunk journey
+
+### Locate the views before adding detail
+
+- [ ] Review the route in daylight with the diagnostic map and landscape camera. Pin the entry, widest view and exit of a real water crossing. Tenjin Canal is a station name and does not establish where water is visible. If the route lacks a clear crossing, record the obstruction and scope a generation change separately.
+- [ ] Add the three pins and the Market Station approach to the sequence review tool. Store elapsed seconds, seed, generation, clock, weather, camera and resolution. Scout seed 1985 independently.
+- [ ] Inspect the sequence from low workshops through apartment blocks to an open skyline and covered shops. Use [the world art plan](WORLD_ART_PLAN.md) for regional direction. Preserve the city’s current exclusion of vegetation, road cars and boats unless the design changes explicitly.
+
+### Improve one shot per change
+
+| Shot | Change | Review criterion |
+| --- | --- | --- |
+| Residential approach | Vary roof profiles and group lit rooms by stable building and floor keys. Reduce distant window detail. | Windows stay attached across seeks and camera changes. Towers remain distinct in daylight. |
+| Canal opening | Break reflections into vertical bands on exposed water. Check occlusion against bridge supports and banks. | Water reads clearly in motion and highlights stop at solid surfaces. |
+| Market arrival | Add awnings, vents and sparse violet, magenta and amber signs. Keep a clear strip around the station name. | The sign and signals remain legible at 320×180. Covered paving stays dry. |
+| Departure | Check taxi paths, crowds and the transition out of dense lots. Bound nearby lights and sound sources. | No abrupt appearance at chunk edges, clipping through roofs or repeated sound bursts. |
+
+**Complete when** reviewers have watched moving clips in all six native views and each supported browser view, checked clear daylight and rainy night, and compared cost with Komorebi on the same machine. Resolve reproducible regressions before adding districts.
+
+## 6. Make the next contribution routine
+
+Use the following checklist for a real change, then revise it wherever the contributor had to discover an undocumented dependency.
+
+| To add | Start here | Evidence to include |
+| --- | --- | --- |
+| A world | Register the preset, define geography, station names, weather and art choices, then implement placement rules. | Selection, cycling, save/replay, two seeds, a daylight silhouette and a busy night benchmark |
+| A physical prop | Assign a stable key in generation, check spacing and terrain, sample its pose, then draw it. | Diagnostic anchor, edge-of-chunk continuity and two camera views |
+| A visual effect | Read sampled weather, material and time. Keep shading in presentation. | Matched on/off clips, pause and seek checks, cost at both resolutions |
+| A camera | Define projection and framing, register controls and browser availability, then check director transitions. | Same scene anchors before and after switching, including a dissolve |
+| A sound | Choose a continuous parameter or scheduled event, then add a mixer voice. | Offline waveform checks, a listening sample and seek behavior |
+
+- [ ] Pin opening, widest point and exit for a Komorebi bay, Alpine lake and Nordlys headland. Use nearby equivalents where geography differs. Review landscape and driver motion on two seeds per world.
+- [ ] Try one optional shelter drip as a small extension. Derive phase from shelter identity and journey time. Stop at paving, finish an active fall as rain eases and emit nothing in clear weather. Use the flag attachment tests in `src/checks/continuity.rs` as a model. Deliberately offset the anchor to prove the test catches drift.
+- [ ] Keep the drip only if matched clips improve rain readability. Record the extension steps in contributor documentation even if the effect is dropped. Introduce a shared abstraction only when two implemented features need the same behavior.
+
+## Verification and release
+
+### Reproduce the reference run
+
+Run from the repository root. The timeline reports Market Station arrival at 00:09:01 and departure at 00:09:39. The 90-frame benchmark covers about three seconds of the approach at 30 simulation steps per second.
+
+```sh
+cargo build --release --locked
+bin=./target/release/windowseat
+mkdir -p target/plan-review
+"$bin" --no-save --world cyberpunk --generation 3 --seed 1984 --time 17:30 --weather rain --simulate 00:22:00 --timeline
+"$bin" --no-save --world cyberpunk --generation 3 --seed 1984 --time 17:30 --weather rain --at 539.5 --camera window --resolution 480x270 --export target/plan-review/market-window.png
+"$bin" --no-save --world cyberpunk --generation 3 --seed 1984 --time 17:30 --weather rain --at 539.5 --camera driver --resolution 480x270 --benchmark 90
+```
+
+For the daylight skyline use `--time 09:00 --weather clear --at 420 --camera landscape` and a different export path. For matched Komorebi daylight stops, use 560 seconds with a 06:00 start and 1240 seconds with a 01:28 start. Both show 09:44 local time. Recheck the timeline whenever the seed or generation changes.
+
+### Match checks to the change
+
+| Scope | Checks |
 | --- | --- |
-| Dry roof | No droplets, including after a direct seek into clear weather |
-| Drizzle | A bead forms at one eave tip, falls and ends on the paving without crossing a bench |
-| Rain easing | Finish a visible fall and stop spawning new drops once the roof dries |
-| Two visible shelters | Stable shelter identities stagger phases; adding a third shelter does not change the first two |
-| Pause or camera dissolve | A paused drop stays fixed in world space; both views sample the same point during a dissolve |
+| Every implementation change | Run `cargo test --locked` and build the release binary. Add a focused regression test that fails before the fix. |
+| Rendering or generation | Run `python3 tests/review_sequences.py --output target/plan-review`. Inspect flagged frames and moving clips. Check 320×180 and 480×270 separately. |
+| Terminal, input or sound | Run `python3 tests/pty_smoke.py` against the fresh release build. Verify real Ghostty playback and audio hardware separately. |
+| Shared engine or browser | Run `./scripts/build-wasm.sh` and smoke-test the served viewer. Check controls, pause, seed changes and memory stability during repeated switches. |
+| Release candidate | Run `bash tests/release.sh` for locked tests, temporary installation, terminal smoke checks and a 30-minute simulated journey. Repeat the browser and listening checks for affected features. |
 
-Use the station flag attachment tests in `src/checks/continuity.rs` as a model. Compare poses at identical elapsed times after playback at 15, 30 and 60 updates per second. Include a deliberately shifted roof anchor and confirm the check detects it. Sample emission, mid-fall, impact and loop restart; pause, resume, seek and reload at the same journey time. Defer the animation if it flickers or its repetition distracts.
+### Decide whether to ship
 
-## Review record
+Run the benchmark three times per world before and after a performance-sensitive change. Keep hardware, build profile, camera, clock, weather, resolution and elapsed time fixed. Compare median run p95 generation time, encoding time and peak RSS. The benchmark writes to `/dev/null`, so measure terminal delivery, browser frame pacing and audio underruns separately.
 
-**2026-12-16.** Lighting and station work passed automated checks and visual inspection on generation 3, seed 1984. Captures are under `target/plan-review/station-captures/`; route contact sheets and per-frame flags are under `target/plan-review/`. `python3 tests/review_sequences.py --output target/plan-review` reported no adjacent-frame flags in station-approach or transfer-walk clips. The light-pool check confirmed warmer paving under a lamp than between lamps and no wet highlight beneath the shelter. Regional shelters and local props were inspected at matched daylight in window and driver views. Remaining work: record the three-point landscape opening pins and evaluate the optional eave drip.
+Historical context at `b82e465` puts rainy driver generation p95 at 5.22 ms for Cyberpunk and 4.95 ms for Komorebi. Use fresh local comparisons for decisions. As an initial review threshold, investigate a repeatable increase above 10% in p95 or peak memory. Record the cause and trade-off before accepting it. Treat broken replays, missing controls and unexpected device startup as release blockers.
 
-**2026-12-17.** Build revision `359d6d5` with no source changes after that commit. The native mixer now renders continuous blocks and the cyberpunk journey is registered as the fourth world. `cargo test --locked` passed (84 tests, 6 ignored); `python3 tests/pty_smoke.py` passed. The review set at `target/plan-review/` includes the cyberpunk replay timeline and clips; the market night window capture is `target/plan-review/cyberpunk/market-night-window.png`, replayed with `./target/release/windowseat --no-save --world cyberpunk --seed 1984 --generation 3 --time 17:30 --weather rain --at 539.5 --camera window --resolution 480x270 --export target/plan-review/cyberpunk/market-night-window.png`. The daylight skyline capture uses the same command with `--time 09:00 --weather clear --at 420 --camera landscape --export target/plan-review/cyberpunk/skyline-day-landscape.png`. Three 90-frame rainy driver benchmarks at 480×270 measured median generation p95 of 5.26 ms for cyberpunk and 5.05 ms for Komorebi, with median peak RSS of 10.3 MiB and 10.1 MiB respectively. The route and skyline are replayable within this initial cost; the full sound effects, six-camera visual review, canal pins, and remaining city art are still open.
-
-**2026-12-17 design iteration.** Revision `329bce8` changes rendering and sprites only; world generation, placement, terrain and schedules were left untouched. Replaced the cyberpunk mountain horizon with a seeded multi-layer skyline, varied tower profiles and window grids, and added a pink city haze and wet-surface neon accents. Saved all six rainy night cameras under `target/plan-review/cyberpunk/noir/`. The skyline and elevated line replay identically at fixed route time. `cargo test --locked` passed (86 tests, 6 ignored); the release build passed. Three matching rainy driver benchmarks measured median generation p95 of 5.22 ms for cyberpunk and 4.76 ms for Komorebi, with median peak RSS of 10.3 MiB and 10.0 MiB. The added haze, tower facades and reflections now read as a dense neon city; canal reflections and denser market street details remain follow-ups.
-
-**2026-12-17 city vegetation and crowd pass.** Revision `b5a2df8` limits the change to cyberpunk generation and rendering: city lots now contain towers, houses and pedestrians only; vegetation patches are empty; seeded flying taxis cross the skyline. A generation check rejects trees, grass, boats and road cars in the cyberpunk feature set while requiring buildings and a crowd. The window capture was refreshed at `target/plan-review/cyberpunk/noir/window.png`. `cargo test --locked` passed (85 and 88 passed across the two binaries, 6 ignored each); `python3 tests/pty_smoke.py` passed; release build passed. The other three worlds retain their existing vegetation generation.
-
-**2026-12-17 color pass.** Revision `b82e465` changes only city rendering colors: removed teal from the rail, towers and flyers; increased magenta, violet and amber sign contrast; strengthened wet street reflections. Recorded a 10-second, 12 fps market approach at `target/plan-review/cyberpunk/color-pass-03/market-approach.mp4` from 120 deterministic PNG frames. `cargo test --locked` passed (85 and 88 passed, 6 ignored each); `python3 tests/pty_smoke.py` and release build passed. Three rainy approach benchmarks measured median p95 generation time of 5.22 ms for cyberpunk and 4.95 ms for Komorebi, with median peak RSS of 10.2 MiB and 9.9 MiB. Use the clip to inspect vehicle motion, station reveal and remaining green or low-contrast areas.
-
-For each remaining phase, record the build revision and uncommitted changes, capture set, exact replay command, before and after paths, expected change, observed defect and pass or follow-up decision. Keep unresolved defects tied to the smallest reproducible clip.
+Keep generated captures in `target/plan-review/`. Put durable evidence in the change description with the revision, replay command, expected result, observed result, before/after artifacts and remaining defects. Link each unresolved issue to the shortest reproducing sequence. When a milestone ships, update the starting point and move its evidence into the release notes.

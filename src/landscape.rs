@@ -7,9 +7,9 @@ use crate::palette::Material;
 use crate::scene::District;
 use crate::world::{noise, smooth, CatenaryPole, LandmarkKind};
 
-pub fn ridges(c: &mut Canvas, district: &District, x: f64, light: Light) {
+pub fn ridges(c: &mut Canvas, district: &District, route_x: f64, panorama: f64, light: Light) {
     if district.region == Region::Cyberpunk {
-        cyberpunk_skyline(c, district.map.key, x, light);
+        cyberpunk_skyline(c, district.map.key, panorama, light);
         return;
     }
     let lift = match district.region {
@@ -24,13 +24,13 @@ pub fn ridges(c: &mut Canvas, district: &District, x: f64, light: Light) {
         Material::MountainNear,
     ];
     let key = district.map.key;
-    let land = 1.0 - f64::from(district.water(x));
+    let land = 1.0 - f64::from(district.water(route_x));
     let canyon = district
         .landmarks
         .iter()
         .copied()
         .filter(|spot| spot.kind == LandmarkKind::Canyon)
-        .map(|spot| 1.0 - smooth((x - spot.x).abs() / (spot.radius + 530.0)))
+        .map(|spot| 1.0 - smooth((route_x - spot.x).abs() / (spot.radius + 530.0)))
         .fold(0.0, f64::max);
     for (layer, material) in materials.into_iter().enumerate() {
         let layer = layer as f64;
@@ -45,9 +45,10 @@ pub fn ridges(c: &mut Canvas, district: &District, x: f64, light: Light) {
             depth,
         );
         let direct = light.sunlight * (1.0 - light.cover * 0.62) * (1.0 - light.fog * 0.48);
+        let meters_per_pixel = 21.0 - layer * 7.0;
         let mut profile = Vec::with_capacity(WIDTH as usize);
         for px in 0..WIDTH {
-            let position = x - (f64::from(px) - 240.0) * (21.0 - layer * 7.0);
+            let position = panorama - (f64::from(px) - 240.0) * meters_per_pixel;
             let key = key ^ ((layer as u64 + 1) * 32467);
             let mass = noise(key, position / (1900.0 - layer * 460.0));
             let small = noise(key ^ 292, position / (420.0 - layer * 79.0));
@@ -68,7 +69,7 @@ pub fn ridges(c: &mut Canvas, district: &District, x: f64, light: Light) {
             let floor = HORIZON + 8 + (layer * 2.0) as i32;
             let left = profile[px.saturating_sub(4).max(0) as usize].0;
             let right = profile[(px + 4).min(WIDTH - 1) as usize].0;
-            // Screen x moves toward negative world x in this layered panorama.
+            // Screen x moves toward decreasing sample coordinates in this layered panorama.
             // Use the profile slope and world sun direction to light the face
             // that points toward the sun consistently in every camera.
             let slope = (right - left) as f32 / (8.0 * (21.0 - layer * 7.0) as f32);
@@ -91,7 +92,7 @@ pub fn ridges(c: &mut Canvas, district: &District, x: f64, light: Light) {
                     mix(snow, air, facing.abs() * direct * 0.16),
                 );
             }
-            if px % 4 == 0 {
+            if (px - (panorama / meters_per_pixel).round() as i32) % 4 == 0 {
                 c.dot(px, y + 3 + (small * 9.0) as i32, mix(lit, rim, 0.49));
             }
         }
@@ -134,7 +135,8 @@ fn cyberpunk_skyline(c: &mut Canvas, key: u64, x: f64, light: Light) {
                 let room_key = crate::random::hash(lot_key ^ room as u64 * 0x9e37);
                 let occupancy = unit(room_key ^ 31);
                 let dusk = (light.night * 0.76 + light.cover * 0.18).clamp(0.0, 1.0);
-                if occupancy < dusk * 0.72 && (px + room) % 4 != 0 {
+                let column = (world_x / meters_per_pixel).floor() as i64;
+                if occupancy < dusk * 0.72 && (column + i64::from(room)) % 4 != 0 {
                     let color = match room_key % 5 {
                         0 => rgb(0xe766a5),
                         1 => rgb(0xb279dc),
@@ -175,33 +177,6 @@ pub fn cyberpunk_flyers(c: &mut Canvas, key: u64, route_x: f64, seconds: f64, li
         c.rect(px + 1, y - 1, 5, 2, rgb(0x28364a));
         c.dot(px + 10, y + 2, lamp);
         c.dot(px - 4, y + 5, light.haze(rgb(0xf05c9d), 0.05));
-    }
-}
-
-pub fn cyberpunk_reflections(c: &mut Canvas, x: f64, wetness: f32, light: Light) {
-    let strength = wetness.clamp(0.0, 1.0) * (0.34 + light.night * 0.36);
-    if strength < 0.025 {
-        return;
-    }
-    for row in 0..6 {
-        for px in (0..WIDTH).step_by(9) {
-            let world_cell = (x * 0.11 + f64::from(px) * 0.43 + f64::from(row) * 31.0).floor() as i64;
-            let key = hash(world_cell as u64 ^ row as u64 * 0x9e37);
-            if key % 4 == 0 {
-                continue;
-            }
-            let color = match key % 4 {
-                0 => rgb(0xf04e9c),
-                1 => rgb(0xb778e8),
-                _ => rgb(0xffb255),
-            };
-            let y = 218 + row * 4 + (key % 3) as i32;
-            let width = 3 + ((key >> 8) % 9) as i32;
-            for dx in 0..width {
-                let fade = 1.0 - dx as f32 / width as f32;
-                c.blend(px + dx, y, color, (strength * 0.62 * fade).min(0.9));
-            }
-        }
     }
 }
 
@@ -319,11 +294,23 @@ mod tests {
         let mut a = Canvas::new();
         let mut b = Canvas::new();
         let mut later = Canvas::new();
-        cyberpunk_railway(&mut a, light, 12.0);
-        cyberpunk_railway(&mut b, light, 12.0);
-        cyberpunk_railway(&mut later, light, 13.0);
+        cyberpunk_railway(&mut a, light, 12.0, 0.0);
+        cyberpunk_railway(&mut b, light, 12.0, 0.0);
+        cyberpunk_railway(&mut later, light, 13.0, 0.0);
         assert_eq!(a.pixels, b.pixels);
         assert_ne!(a.pixels, later.pixels);
+    }
+
+    #[test]
+    fn metro_and_supports_move_together_when_only_the_camera_advances() {
+        let light = crate::sky::Light::sunset();
+        let mut before = Canvas::new();
+        let mut after = Canvas::new();
+        cyberpunk_railway(&mut before, light, 20.0, 0.0);
+        cyberpunk_railway(&mut after, light, 20.0, 20.0);
+        for (a, b) in before.pixels.chunks(WIDTH as usize).zip(after.pixels.chunks(WIDTH as usize)) {
+            assert_eq!(&a[10..], &b[..b.len() - 10]);
+        }
     }
 
     #[test]
@@ -349,8 +336,8 @@ mod tests {
         let scene = Scene::sample(&mut world, &ride);
         let mut a = Canvas::new();
         let mut b = Canvas::new();
-        ridges(&mut a, &scene.district, 420.0, scene.light);
-        ridges(&mut b, &scene.district, 420.0, scene.light);
+        ridges(&mut a, &scene.district, 420.0, 420.0, scene.light);
+        ridges(&mut b, &scene.district, 420.0, 420.0, scene.light);
         assert_eq!(a.pixels, b.pixels);
     }
 
@@ -410,7 +397,7 @@ pub fn bridge(
 /// A separate elevated city line: viaduct, pillars and a moving metro train.
 /// Its car motion follows journey time, while the infrastructure remains tied
 /// to the route window rather than to individual render calls.
-pub fn cyberpunk_railway(c: &mut Canvas, light: Light, seconds: f64) {
+pub fn cyberpunk_railway(c: &mut Canvas, light: Light, seconds: f64, travel: f64) {
     let concrete = light.haze(rgb(0x463345), 0.12);
     let edge = mix(concrete, rgb(0xa17b91), 0.28);
     let rail = mix(rgb(0x332638), rgb(0xe15b9c), light.night * 0.52);
@@ -418,13 +405,18 @@ pub fn cyberpunk_railway(c: &mut Canvas, light: Light, seconds: f64) {
     c.rect(0, deck_y, WIDTH, 9, concrete);
     c.rect(0, deck_y, WIDTH, 2, edge);
     c.rect(0, deck_y + 8, WIDTH, 2, rail);
-    for x in (24..WIDTH).step_by(72) {
+    // The deck and cars share a depth between the skyline and near track.
+    let shift = travel * 0.5;
+    let first = (24.0 - shift).round().rem_euclid(72.0) as i32;
+    for x in (first - 72..WIDTH + 3).step_by(72) {
         c.rect(x, deck_y + 9, 6, 74, concrete);
         c.rect(x - 3, 224, 12, 4, concrete);
         c.rect(x + 1, deck_y + 13, 1, 69, edge);
     }
     let car_width = 43;
-    let offset = ((seconds * 13.0).rem_euclid(f64::from(WIDTH + car_width * 2))) as i32
+    // Let the last car leave the frame before wrapping the lead car.
+    let period = f64::from(WIDTH + (car_width + 3) * 4);
+    let offset = (seconds * 13.0 - shift).round().rem_euclid(period) as i32
         - car_width;
     for car in 0..4 {
         let x = offset - car * (car_width + 3);

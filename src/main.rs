@@ -1,34 +1,15 @@
-mod animation;
-mod art;
-mod atmosphere;
+use windowseat::{
+    collision, diagnostic, director, geography, navigation, presets, render, scene, simulation,
+    transport, weather, world,
+};
 mod audio;
 mod cli;
-mod collision;
-mod diagnostic;
-mod director;
-mod geography;
-mod landscape;
-mod navigation;
+#[cfg(test)]
+mod native_checks;
 mod output;
-mod palette;
 mod persistence;
-mod pixels;
-mod placement;
-mod presets;
-mod projection;
-mod random;
-mod render;
 mod review;
-mod scene;
-mod simulation;
-mod sky;
-mod sprites;
 mod terminal;
-mod transport;
-mod views;
-mod weather;
-mod world;
-
 use cli::Options;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use output::{Encoder, Placement};
@@ -141,7 +122,7 @@ fn clock_text(minutes: f32) -> String {
 fn route_text(ride: &Ride, rate: f64, paused: bool) -> String {
     let weather = weather::conditions(ride).name;
     let clock = clock_text(ride.clock());
-    let speed = if paused { 0.0 } else { rate };
+    let speed = if paused || ride.still { 0.0 } else { rate };
     if ride.mode != Mode::Train {
         let pose = ride.pose();
         let control = if let Some(contact) = ride.obstruction() {
@@ -318,19 +299,6 @@ fn ride(opt: &Options) -> Result<()> {
             toast = None;
             refresh = true;
         }
-        let velocity = ride.pose().speed;
-        let conditions = weather::conditions(&ride);
-        if let Err(error) = audio.update(
-            ride.mode,
-            conditions.sound_level,
-            conditions.wind,
-            velocity as f32,
-            !play.paused,
-        ) {
-            toast = Some((error.to_string(), now + Duration::from_secs(5)));
-            audio.volume = 0.0;
-            audio.stop();
-        }
         if refresh || ((!play.paused || renderer.changing()) && now >= next) {
             let mark = Instant::now();
             let id = screen.ids[if opt.double_buffer {
@@ -338,7 +306,12 @@ fn ride(opt: &Options) -> Result<()> {
             } else {
                 0
             }];
-            renderer.frame(&ride, now, opt.resolution, &mut internal);
+            let scene = renderer.frame(&ride, now, opt.resolution, &mut internal);
+            if let Err(error) = audio.update(&ride, &scene, play.rate, !play.paused) {
+                toast = Some((error.to_string(), now + Duration::from_secs(5)));
+                audio.volume = 0.;
+                audio.stop();
+            }
             let resolution = placement.native.unwrap_or(opt.resolution);
             let rgb = if resolution == opt.resolution {
                 &internal
@@ -425,6 +398,12 @@ fn ride(opt: &Options) -> Result<()> {
                 let mut message = None;
                 let old_camera = ride.camera;
                 let old_mode = ride.mode;
+                if matches!(
+                    key.code,
+                    KeyCode::Left | KeyCode::Right | KeyCode::Char('g' | 'G' | 'n' | 'N')
+                ) {
+                    audio.stop();
+                }
                 match key.code {
                     KeyCode::Char('q' | 'Q') | KeyCode::Esc => break,
                     KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => break,
@@ -439,10 +418,12 @@ fn ride(opt: &Options) -> Result<()> {
                     KeyCode::Right => ride.elapsed = (ride.elapsed + 30.0).min(1.0e12),
                     KeyCode::Up => play.rate = (play.rate * 1.5).min(8.0),
                     KeyCode::Down => play.rate = (play.rate / 1.5).max(0.25),
-                    KeyCode::Char('1') => ride.camera = Camera::Window,
-                    KeyCode::Char('2') => ride.camera = Camera::Carriage,
-                    KeyCode::Char('3') => ride.camera = Camera::Driver,
-                    KeyCode::Char('4') => ride.camera = Camera::Exterior,
+                    KeyCode::Char(key @ '1'..='9') => {
+                        let Some(camera) = Camera::by_id(key as u32 - '1' as u32) else {
+                            continue;
+                        };
+                        ride.camera = camera;
+                    }
                     KeyCode::Char('t' | 'T') => ride.change_mode(Mode::Train),
                     KeyCode::Char('w' | 'W') => ride.change_mode(Mode::Walk),
                     KeyCode::Char('d' | 'D') => ride.change_mode(Mode::Drive),
@@ -468,11 +449,7 @@ fn ride(opt: &Options) -> Result<()> {
                     KeyCode::Char('n' | 'N') => {
                         ride.seed = world::fresh_seed();
                         ride.elapsed = 0.0;
-                        ride.train_offset = 0.0;
-                        ride.transfer = None;
-                        ride.navigation = None;
-                        ride.contact = None;
-                        ride.yielding.clear();
+                        ride.reset_route();
                         message = Some(format!("Seed {}", ride.seed));
                     }
                     KeyCode::Char('b' | 'B') => {
@@ -519,8 +496,13 @@ fn ride(opt: &Options) -> Result<()> {
             _ => {}
         }
     }
+    audio.stop();
+    let (dropped, underruns) = audio.counters();
     drop(audio);
     drop(screen);
+    if dropped + underruns > 0 {
+        eprintln!("Audio dropped {dropped} cues, reported {underruns} underruns");
+    }
     if opt.frames.is_some() {
         metrics.print(start, cpu);
     } else if opt.save {
@@ -571,6 +553,3 @@ fn main() {
         std::process::exit(1);
     }
 }
-
-#[cfg(test)]
-mod checks;

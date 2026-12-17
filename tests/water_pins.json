@@ -1,0 +1,50 @@
+{
+  "alpine-1984": {
+    "entry": 676.711,
+    "center": 740.491,
+    "widest": 783.01,
+    "exit": 804.27
+  },
+  "alpine-1985": {
+    "entry": 180.087,
+    "center": 248.145,
+    "widest": 191.43,
+    "exit": 316.203
+  },
+  "cyberpunk-1984": {
+    "entry": 2318.108,
+    "center": 2329.855,
+    "widest": 2337.687,
+    "exit": 2341.602
+  },
+  "cyberpunk-1985": {
+    "entry": 1613.705,
+    "center": 1625.713,
+    "widest": 1619.709,
+    "exit": 1637.721
+  },
+  "komorebi-1984": {
+    "entry": 401.878,
+    "center": 413.695,
+    "widest": 410.741,
+    "exit": 425.513
+  },
+  "komorebi-1985": {
+    "entry": 414.718,
+    "center": 427.594,
+    "widest": 415.791,
+    "exit": 440.469
+  },
+  "nordlys-1984": {
+    "entry": 911.028,
+    "center": 923.094,
+    "widest": 933.149,
+    "exit": 935.16
+  },
+  "nordlys-1985": {
+    "entry": 247.126,
+    "center": 260.001,
+    "widest": 248.199,
+    "exit": 272.877
+  }
+}

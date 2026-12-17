@@ -24,14 +24,8 @@
     <p>A quiet, animated pixel-art journey. Rendering runs locally in WebAssembly.</p>
     <canvas id="scene" width="480" height="270" aria-label="Animated pixel-art landscape"></canvas>
     <div class="controls">
-      <label>World <select id="region">
-        <option value="0">Komorebi</option><option value="1">Alpine</option>
-        <option value="2">Nordlys</option>
-      </select></label>
-      <label>View <select id="camera">
-        <option value="0">Window</option><option value="1">Carriage</option>
-        <option value="2">Driver</option><option value="3">Exterior</option>
-      </select></label>
+      <label>World <select id="region"><!-- region --></select></label>
+      <label>View <select id="camera"><!-- camera --></select></label>
       <label>Seed <input id="seed" type="number" min="0" max="4294967295" value="1984"></label>
       <button id="pause" type="button">Pause</button>
     </div>
@@ -44,14 +38,15 @@
     const button = document.querySelector('#pause');
     const frameBytes = canvas.width * canvas.height * 3;
     let paused = false;
-    let pausedAt = 0;
-    let elapsedOffset = 0;
+    let elapsed = 0;
+    let lastTick = 0;
+    const image = context.createImageData(canvas.width, canvas.height);
     let engine;
     let wasm;
 
     const region = document.querySelector('#region');
     let redraw = true;
-    region.addEventListener('change', () => { redraw = true; });
+    document.addEventListener('change', () => { redraw = true; });
     window.addEventListener('keydown', event => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey ||
           event.target instanceof HTMLInputElement || event.key.toLowerCase() !== 'g') return;
@@ -62,8 +57,7 @@
 
     button.addEventListener('click', () => {
       paused = !paused;
-      if (paused) pausedAt = performance.now();
-      else elapsedOffset -= (performance.now() - pausedAt) / 1000;
+      if (!paused) lastTick = performance.now();
       button.textContent = paused ? 'Resume' : 'Pause';
     });
 
@@ -77,7 +71,11 @@
       function draw(now) {
         if (!paused || redraw) {
           redraw = false;
-          const elapsed = elapsedOffset + (paused ? pausedAt : now) / 1000;
+          // A queued animation timestamp can predate the resume click.
+          if (!paused && now > lastTick) {
+            elapsed += (now - lastTick) / 1000;
+            lastTick = now;
+          }
           const pointer = wasm.windowseat_frame(
             engine,
             elapsed,
@@ -86,14 +84,14 @@
             Number(document.querySelector('#camera').value),
           );
           const rgb = new Uint8Array(wasm.memory.buffer, pointer, frameBytes);
-          const rgba = new Uint8ClampedArray(frameBytes / 3 * 4);
+          const rgba = image.data;
           for (let source = 0, target = 0; source < frameBytes; source += 3, target += 4) {
             rgba[target] = rgb[source];
             rgba[target + 1] = rgb[source + 1];
             rgba[target + 2] = rgb[source + 2];
             rgba[target + 3] = 255;
           }
-          context.putImageData(new ImageData(rgba, canvas.width, canvas.height), 0, 0);
+          context.putImageData(image, 0, 0);
         }
         requestAnimationFrame(draw);
       }

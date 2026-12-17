@@ -345,23 +345,25 @@ pub fn bow(c: &mut Canvas, light: Light, seconds: f64) {
 }
 
 pub fn side_track(c: &mut Canvas, scene: &Scene, view: &crate::projection::View, light: Light) {
-    let x = scene.pose.point.x * view.track_scale();
+    let shift = (-scene.pose.point.x * view.track_scale()).round() as i64;
     let brick = mix(rgb(0x625766), rgb(0x37364a), light.night);
     let edge = mix(brick, light.peach, 0.22);
     let steel = mix(brick, light.horizon, 0.33);
     c.rect(0, 214, WIDTH, 15, brick);
     for y in 219..229 {
-        for px in (y % 7..WIDTH).step_by(5) {
+        let first = (shift + i64::from(y % 7)).rem_euclid(5) as i32;
+        for px in (first..WIDTH).step_by(5) {
+            let world_px = (i64::from(px) - shift) as u64;
             c.dot(
                 px,
                 y,
-                mix(brick, edge, unit(scene.district.map.key ^ (px as u64 * 277) ^ y as u64)),
+                mix(brick, edge, unit(scene.district.map.key ^ world_px.wrapping_mul(277) ^ y as u64)),
             );
         }
     }
     c.span(0, WIDTH, 219, steel);
     c.span(0, WIDTH, 223, steel);
-    let phase = x.rem_euclid(13.0) as i32;
+    let phase = shift.rem_euclid(13) as i32;
     for px in (phase - 13..WIDTH).step_by(13) {
         c.line((px, 217), (px + 7, 226), edge);
     }

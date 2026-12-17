@@ -1,6 +1,6 @@
 # Windowseat
 
-Windowseat is an endless, silent-by-default pixel-art journey through three seeded landscapes. The train drives itself through Komorebi, Alpine and Nordlys, with animated scenery, changing weather and six camera views. Each world carries its own fixed Nostalgia look. The Rust engine can run in Ghostty or in a browser through WebAssembly.
+Windowseat is an endless, silent-by-default pixel-art journey through four seeded landscapes. The train drives itself through Komorebi, Alpine, Nordlys and Cyberpunk, with animated scenery, changing weather and six camera views. Each world carries its own fixed Nostalgia look. The Rust engine can run in Ghostty or in a browser through WebAssembly.
 
 ## Run in Ghostty
 
@@ -31,7 +31,7 @@ Run `windowseat --help` for the complete option list. Each new trip gets a seed;
 
 | Key | Action |
 | --- | --- |
-| 1–4 | Select window, carriage, driver or exterior view |
+| 1–6 | Select window, carriage, driver, exterior, landscape or director view |
 | Tab | Show route, speed, distance, ETA, clock, weather and seed |
 | Space | Pause or resume |
 | Left / Right | Seek 30 seconds backward or forward |
@@ -41,7 +41,7 @@ Run `windowseat --help` for the complete option list. Each new trip gets a seed;
 | I / K | Increase or decrease exploration throttle |
 | R | Turn around while exploring |
 | F | Switch between manual steering and route following |
-| G | Cycle Komorebi → Alpine → Nordlys, keeping the seed and time. Exploration returns to route following. |
+| G | Cycle Komorebi → Alpine → Nordlys → Cyberpunk, keeping the seed and time. Exploration returns to route following. |
 | N / B / S | New seed, bookmark or PNG snapshot |
 | M / − / + | Toggle ambience or adjust its volume |
 | Q / Esc / Ctrl-C | Exit |
@@ -50,7 +50,7 @@ During exploration, **1–5** choose a direction and height; **6** restores that
 
 ## Run in a browser
 
-The browser viewer runs the same Rust renderer as the terminal application. It renders a 480×270 image and lets you change the world, camera and seed. Press **G** to cycle worlds.
+The browser viewer runs the same Rust renderer as the terminal application. It renders a 480×270 image and lets you change the world, camera and seed. Choose Window, Carriage, Driver, Exterior, Landscape or Director. Select Cyberpunk directly or press **G** to cycle worlds.
 
 Install the WebAssembly target once, then build the viewer:
 
@@ -89,6 +89,7 @@ PNG exports are headless and deterministic for a given seed, world, time and res
 | Komorebi | Japanese fishing villages, fields, cedar forests and a coastal railway |
 | Alpine | Viaducts, glacial lakes and mountain villages |
 | Nordlys | Fjords, pine forests, fishing ports and auroras |
+| Cyberpunk | Neon towers, flying taxis and Market Station |
 
 Each world has a fixed Nostalgia palette built into its visual identity. There is no separate style selection.
 
@@ -103,3 +104,9 @@ Weather IDs, climate eligibility, transition duration, precipitation, visibility
 Run the Rust checks with `cargo test --locked`. `tests/release.sh` builds and installs the CLI in a temporary directory, runs the terminal interaction checks, and simulates a journey. See the [roadmap](PLAN.md) for planned visual improvements.
 
 The renderer uses authored pixel-art sprites over seeded world coordinates. A shared scene feeds each camera, so rolling shore hills, occasional arched water bridges, roads, platforms, traffic and animation stay aligned as the view changes. The browser build exposes the renderer through a small WebAssembly interface; terminal input, audio and persistence remain part of the native application. See [RENDERERS.md](RENDERERS.md) for the scene boundary and diagnostic renderer.
+
+## Contributing
+
+See [the contribution guide](CONTRIBUTING.md) for catalog registration, replay
+checks, visual review and offline station audio. The [generation 3 review](REVIEW.md)
+records the reference shots, benchmark results and remaining playback checks.

@@ -14,7 +14,7 @@ fn boarding_preserves_world_time_and_replays_the_same_schedule() {
     assert_eq!(ride.elapsed, 496.25);
     assert!((ride.pose().point.x - before.x).abs() < 1e-7);
     assert!(atmosphere::light(&ride, crate::weather::conditions(&ride)) == light);
-    assert!(crate::persistence::moment(&ride).contains(" --train-offset "));
+    assert_ne!(ride.train_offset,0.0);
     let saved = serde_json::to_string(&ride).unwrap();
     let mut restored: Ride = serde_json::from_str(&saved).unwrap();
     for time in [500.0, 1000.0, 496.25] {
@@ -215,5 +215,22 @@ fn camera_switches_preserve_moving_objects_and_both_ferries_stay_on_water() {
         let forward = sample(&Scene::sample(&mut world, &ride));
         assert_eq!(side, forward);
         assert_ne!(side, opening);
+    }
+}
+
+#[test]
+fn cycling_after_boarding_returns_to_the_new_world_schedule() {
+    let mut ride = Ride::default();
+    ride.change_mode(Mode::Walk);
+    ride.elapsed = 496.25;
+    ride.change_mode(Mode::Train);
+    assert_ne!(ride.train_offset, 0.0);
+    let seed = ride.seed;
+    for id in 1..=Region::ALL.len() {
+        ride.cycle_world();
+        assert_eq!(ride.region.id() as usize, id % Region::ALL.len());
+        assert_eq!((ride.seed, ride.elapsed), (seed, 496.25));
+        assert_eq!(ride.train_time(), ride.elapsed);
+        assert!(ride.navigation.is_none() && ride.transfer.is_none());
     }
 }

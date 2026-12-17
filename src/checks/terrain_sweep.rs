@@ -1,4 +1,4 @@
-use super::{transport, Mode, Region, World, REGIONS};
+use super::{transport, Mode, Region, World};
 use crate::geography::Point;
 use crate::navigation::Navigation;
 use crate::scene::{District, Object, Scene};
@@ -236,7 +236,7 @@ fn check_boundary(world: &World, x: f64, boundary: &str) {
 
 #[test]
 fn terrain_and_routes_at_boundaries() {
-    for region in REGIONS {
+    for region in Region::ALL.iter().copied() {
         for seed in seeds() {
             let world = World::new(seed, region);
             for chunk in -40..=40 {
@@ -323,7 +323,7 @@ fn district_at(world: &World, x: f64) -> District {
 
 #[test]
 fn platform_has_an_intentional_transverse_step() {
-    for region in REGIONS {
+    for region in Region::ALL.iter().copied() {
         for seed in seeds() {
             let world = World::new(seed, region);
             let stop = transport::station(seed, region, 0);
@@ -335,7 +335,12 @@ fn platform_has_an_intentional_transverse_step() {
                     continue;
                 }
                 let section = district.map.section(x);
-                for (z, rise) in [(3.14, 0.0), (3.16, 0.47), (13.49, 0.47), (13.51, 0.0)] {
+                for (z, rise) in [
+                    (3.15 - 0.01, 0.0),
+                    (3.15 + 0.01, 0.47),
+                    (13.5 - 0.01, 0.47),
+                    (13.5 + 0.01, 0.0),
+                ] {
                     let point = Point { x, z };
                     let measured =
                         district.elevation(point, section).meters - district.map.elevation(point);
@@ -426,7 +431,7 @@ fn check_bridge(world: &mut World, bridge: Landmark) {
 
 #[test]
 fn bridge_ends_follow_track_grade() {
-    for region in REGIONS {
+    for region in Region::ALL.iter().copied() {
         for seed in seeds() {
             let mut world = World::new(seed, region);
             for number in -3..3 {
@@ -444,7 +449,7 @@ fn bridge_ends_follow_track_grade() {
 
 #[test]
 fn verge_plants_clear_routes_and_water_at_chunk_edges() {
-    for region in REGIONS {
+    for region in Region::ALL.iter().copied() {
         for seed in seeds() {
             let mut world = World::new(seed, region);
             for x in [-CHUNK, 0.0, CHUNK] {

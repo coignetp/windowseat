@@ -1,4 +1,4 @@
-use super::{measure, Camera, Mode, Region, Renderer, Ride, Weather, World, REGIONS};
+use super::{measure, Camera, Mode, Region, Renderer, Ride, Weather, World};
 use crate::pixels::{rgb, WIDTH};
 use std::hint::black_box;
 
@@ -114,7 +114,7 @@ fn driver_camera_keeps_sky_open_above_the_raised_banks() {
         ..Ride::default()
     };
     let mut renderer = Renderer::new(&ride, true);
-    for region in REGIONS {
+    for region in Region::ALL.iter().copied() {
         ride.region = region;
         let pixels = frame(&mut renderer, &ride);
         let horizon_sky = pixel(&pixels, 240, 15);
@@ -136,7 +136,7 @@ fn director_matches_manual_frames_after_world_and_cache_changes() {
         ..Ride::default()
     };
     let mut cached = Renderer::new(&ride, true);
-    for (i, region) in REGIONS.into_iter().enumerate() {
+    for (i, region) in Region::ALL.iter().copied().enumerate() {
         ride.region = region;
         ride.seed = 1984 + i as u64;
         ride.elapsed = [240.0, 410.0, 530.0, 0.0, 125.0, 730.0, 1000.0][i];
@@ -225,28 +225,6 @@ fn benchmark_projection_per_camera() {
             black_box(&canvas);
         });
     }
-}
-
-#[test]
-#[ignore = "timing suite, run in release mode"]
-fn benchmark_encoding_and_packet_write() {
-    use crate::output::{Encoder, Encoding, Placement};
-    use std::io::Write;
-
-    let ride = Ride::default();
-    let mut renderer = Renderer::new(&ride, true);
-    let mut rgb = Vec::new();
-    renderer.frame(&ride, 960, 540, &mut rgb);
-    let placement = Placement::fit((960, 540), (120, 60), (960, 540));
-    let mut encoder = Encoder::new(Encoding::Zlib);
-    measure("zlib Kitty encode 960x540", 1, |_| {
-        encoder.frame(&rgb, (960, 540), placement, 2, None).unwrap();
-        black_box(&encoder.packet);
-    });
-    let mut sink = std::io::sink();
-    measure("encoded packet write 960x540", 1, |_| {
-        sink.write_all(black_box(&encoder.packet)).unwrap();
-    });
 }
 
 #[test]

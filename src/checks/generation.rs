@@ -1,4 +1,4 @@
-use super::{measure, transport, Mode, Region, World, CACHE_LIMIT, REGIONS};
+use super::{measure, transport, Mode, Region, World, CACHE_LIMIT};
 use crate::world::{CHUNK, GENERATION};
 use std::hint::black_box;
 
@@ -7,7 +7,7 @@ fn every_registered_feature_is_emitted_by_production_generation() {
     use crate::world::FeatureKind;
 
     let mut emitted = std::collections::BTreeSet::new();
-    for region in REGIONS {
+    for region in Region::ALL.iter().copied() {
         let mut world = World::new(1984, region);
         for chunk in -40..=40 {
             world.load_local(chunk as f64 * CHUNK);
@@ -33,7 +33,7 @@ fn every_registered_landmark_is_emitted_by_production_generation() {
     use crate::world::LandmarkKind;
 
     let mut emitted = std::collections::BTreeSet::new();
-    for region in REGIONS {
+    for region in Region::ALL.iter().copied() {
         let world = World::new(1984, region);
         for number in -128..128 {
             let from = transport::station(1984, region, number);
@@ -58,7 +58,7 @@ fn every_registered_landmark_is_emitted_by_production_generation() {
 #[test]
 fn geography_varies_by_seed_and_region_but_replays_by_absolute_coordinate() {
     let xs = [-12_000.0, -3_600.0, 0.0, 4_800.0, 21_600.0, 86_400.0];
-    for region in REGIONS {
+    for region in Region::ALL.iter().copied() {
         let profile = |seed| {
             let map = World::new(seed, region).geography();
             xs.map(|x| {
@@ -106,7 +106,7 @@ fn long_landmark_progressions_are_region_specific_seeded_and_replayable() {
         landmarks
     };
 
-    for region in REGIONS {
+    for region in Region::ALL.iter().copied() {
         assert_eq!(profile(1984, region), profile(1984, region));
         assert_ne!(
             profile(1984, region),
@@ -160,7 +160,7 @@ fn generation_two_layout_is_stable() {
 
 #[test]
 fn local_and_full_generation_agree_across_seams_and_seeks() {
-    for region in REGIONS {
+    for region in Region::ALL.iter().copied() {
         for seed in [0, 1984, u64::MAX] {
             let mut local = World::new(seed, region);
             let mut full = World::new(seed, region);
@@ -192,7 +192,7 @@ fn local_and_full_generation_agree_across_seams_and_seeks() {
 
 #[test]
 fn shuffled_chunk_visits_and_eviction_reproduce_feature_order() {
-    for region in REGIONS {
+    for region in Region::ALL.iter().copied() {
         for seed in [1984, u64::MAX] {
             let mut world = World::new(seed, region);
             let mut visits: Vec<i64> = (-8..=8).collect();
@@ -224,7 +224,7 @@ fn shuffled_chunk_visits_and_eviction_reproduce_feature_order() {
 
 #[test]
 fn landmarks_are_ordered_and_discoverable_from_their_coordinates() {
-    for region in REGIONS {
+    for region in Region::ALL.iter().copied() {
         for seed in [0, 1984, u64::MAX] {
             let world = World::new(seed, region);
             for n in -10..10 {
@@ -244,7 +244,7 @@ fn landmarks_are_ordered_and_discoverable_from_their_coordinates() {
 
 #[test]
 fn travel_routes_stay_on_their_side_of_the_bank() {
-    for region in REGIONS {
+    for region in Region::ALL.iter().copied() {
         let map = World::new(1984, region).geography();
         for i in -512..=512 {
             let x = f64::from(i) * 47.25;

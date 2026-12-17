@@ -131,11 +131,16 @@ sys.exit(code)
             for key, world in [(b"g", b"alpine"), (b"G", b"nordlys"), (b"g", b"cyberpunk"), (b"g", b"komorebi")]:
                 os.write(master, key)
                 read_until(lambda: b"World " + world in data)
+            # Exercise the controls while paused, including on hosts with no device.
+            for key, volume in [(b"M", 26), (b"+", 36), (b"-", 26), (b"m", 0)]:
+                os.write(master, key)
+                read_until(lambda: f"Ambience {volume}%".encode() in data)
+            os.write(master, b"5")
             resize(54, 18, 432, 288)
             read_until(lambda: b"s=432,v=243" in data)
             os.write(master, b"b")
             read_until(lambda: b"Bookmark 1 saved" in data)
-            os.write(master, b"s")
+            os.write(master, b"6s")
             read_until(lambda: b"Saved windowseat-1984-" in data)
             snapshot, = state.parent.glob("windowseat-1984-*.png")
             assert snapshot.read_bytes()[:24] == (
@@ -172,6 +177,9 @@ with TemporaryDirectory(dir="target") as folder:
     state = Path(folder) / "state.json"
     run(state, graphics=False)
     run(state, graphics=True)
+    cameras = json.loads(state.read_text())
+    assert cameras["bookmarks"][0]["camera"] == "landscape"
+    assert cameras["ride"]["camera"] == "director"
     listing = subprocess.check_output([BINARY, "--state", str(state), "--list-bookmarks"], text=True)
     assert "1. windowseat train --generation 3 --seed 1984" in listing
     resume = subprocess.check_output([BINARY, "--state", str(state), "--resume", "--share"], text=True)

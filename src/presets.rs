@@ -3,11 +3,28 @@ use std::fmt;
 use std::str::FromStr;
 
 macro_rules! presets {
-    ($name:ident { $($item:ident => $text:literal),+ $(,)? }) => {
+    ($name:ident { $($item:ident => $text:literal : $id:literal),+ $(,)? }) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
         #[serde(rename_all = "kebab-case")]
         pub enum $name { $($item),+ }
 
+        impl $name {
+            pub const ALL: &'static [Self] = &[$(Self::$item),+];
+            pub fn id(self) -> u32 {
+                match self { $(Self::$item => $id),+ }
+            }
+            pub fn by_id(id: u32) -> Option<Self> {
+                Self::ALL.iter().copied().find(|x| x.id() == id)
+            }
+            pub fn label(self) -> &'static str {
+                match self { $(Self::$item => stringify!($item)),+ }
+            }
+            pub fn choices() -> String {
+                let mut choices = Self::ALL.to_vec();
+                choices.sort_by_key(|item| item.id());
+                choices.iter().map(Self::to_string).collect::<Vec<_>>().join(", ")
+            }
+        }
         impl fmt::Display for $name {
             fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
                 out.write_str(match self { $(Self::$item => $text),+ })
@@ -28,7 +45,7 @@ macro_rules! presets {
 }
 
 presets!(Region {
-    Komorebi => "komorebi", Alpine => "alpine", Nordlys => "nordlys", Cyberpunk => "cyberpunk",
+    Komorebi => "komorebi":0, Alpine => "alpine":1, Nordlys => "nordlys":2, Cyberpunk => "cyberpunk":3,
 });
 
 impl Region {
@@ -40,10 +57,10 @@ impl Region {
 
 pub use crate::weather::Weather;
 presets!(Camera {
-    Landscape => "landscape", Window => "window", Carriage => "carriage",
-    Driver => "driver", Exterior => "exterior", Director => "director",
+    Landscape => "landscape":4, Window => "window":0, Carriage => "carriage":1,
+    Driver => "driver":2, Exterior => "exterior":3, Director => "director":5,
 });
-presets!(Mode { Train => "train", Walk => "walk", Drive => "drive", Sail => "sail" });
+presets!(Mode { Train => "train":0, Walk => "walk":1, Drive => "drive":2, Sail => "sail":3 });
 
 impl Mode {
     pub fn default_camera(self) -> Camera {

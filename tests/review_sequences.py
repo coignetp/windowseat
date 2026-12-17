@@ -13,7 +13,9 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 SEED = 1984
 WORLD = "komorebi"
-WORLDS = ("komorebi", "alpine", "nordlys", "cyberpunk")
+CATALOG = json.loads(subprocess.check_output(
+    ["cargo", "run", "--quiet", "--locked", "--example", "catalog"], cwd=ROOT))
+WORLDS = tuple(item["name"] for item in CATALOG["region"])
 WIDTH, HEIGHT = 320, 180
 TILE_WIDTH, TILE_HEIGHT = 16, 15
 COLUMNS, FRAMES, GAP = 4, 12, 4
@@ -128,7 +130,33 @@ def compare(before, after, limit):
     }
 
 
-def review_sequence(binary, output, generation, limit, world, sequence):
+PINS = json.loads((ROOT / "tests/water_pins.json").read_text())
+
+
+def lighting(seconds, night=False):
+    # The simulated clock advances 24 minutes per real minute.
+    minutes = round((22 if night else 11) * 60 - seconds * 0.4) % 1440
+    return ("--time", f"{minutes // 60:02}:{minutes % 60:02}",
+            "--weather", "rain" if night else "clear")
+
+
+def shots(world):
+    for sequence in SEQUENCES:
+        yield SEED, sequence
+    for seed in (1984, 1985):
+        times = PINS.get(f"{world}-{seed}", {})
+        for label, seconds in times.items():
+            for view in ("driver", "landscape"):
+                yield seed, (f"{seed}-{label}-{view}", "train", view, seconds, 0.1, lighting(seconds))
+    if world == "cyberpunk":
+        for camera in CATALOG["camera"]:
+            view = camera["name"]
+            for label, seconds in (("canal", PINS["cyberpunk-1984"]["widest"]), ("market", 539.5), ("departure", 579)):
+                for light, options in (("day", lighting(seconds)), ("night", lighting(seconds, True))):
+                    yield SEED, (f"{label}-{light}-{view}", "train", view, seconds, 0.15, options)
+
+
+def review_sequence(binary, output, generation, limit, world, sequence, seed):
     name, mode, camera, start, step, options = sequence
     directory = output / world / name
     directory.mkdir(parents=True, exist_ok=True)
@@ -138,7 +166,7 @@ def review_sequence(binary, output, generation, limit, world, sequence):
         path = directory / f"{index:02d}.png"
         command = [
             str(binary), mode, "--no-save", "--generation", generation,
-            "--seed", str(SEED), "--world", world, "--camera", camera,
+            "--seed", str(seed), "--world", world, "--camera", camera,
             "--resolution", f"{WIDTH}x{HEIGHT}", *options,
             "--at", str(seconds), "--export", str(path),
         ]
@@ -168,6 +196,7 @@ def review_sequence(binary, output, generation, limit, world, sequence):
     )
     return {
         "name": name,
+        "seed": seed,
         "world": world,
         "sheet": str(sheet.relative_to(output)),
         "frames": frames,
@@ -259,9 +288,9 @@ def main():
             "tile_mean_rgb_delta_limit": args.limit,
             "contact_sheet_columns": COLUMNS,
             "sequences": [
-                review_sequence(binary, output, generation, args.limit, world, sequence)
+                review_sequence(binary, output, generation, args.limit, world, sequence, seed)
                 for world in WORLDS
-                for sequence in SEQUENCES
+                for seed, sequence in shots(world)
             ],
             "journey_routes": [
                 review_route(binary, output, generation, world, timelines[world])

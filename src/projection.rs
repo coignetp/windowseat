@@ -108,6 +108,12 @@ impl View {
         self.sin
     }
 
+    /// Camera displacement along screen-right, in metres. Use the same
+    /// basis as project() so forward travel has no sideways component.
+    pub fn screen_travel(&self, point: Point, origin: f64) -> f64 {
+        self.screen_direction * (point.z * self.cos - (point.x - origin) * self.sin)
+    }
+
     /// Along-track projection used by the illustrated foreground of a side shot.
     pub fn track_x(&self, x: f64) -> i32 {
         debug_assert!(self.broadside);
@@ -494,6 +500,17 @@ fn paint_terrain(
                     haze,
                 )
             });
+            // Only exposed water retains the sky backdrop. Opaque terrain and
+            // the subsequent depth-tested sprite pass mask these reflections.
+            if color.is_none() && district.region == Region::Cyberpunk {
+                let band = hash(district.map.key ^ (point.x / 7.).floor() as i64 as u64);
+                if band % 5 == 0 && point.z.rem_euclid(5.) < 3.6 {
+                    let tint = [0xf04e9c,0xb778e8,0xffb255][(band % 3) as usize];
+                    for y in row..*end {
+                        c.blend(column as i32,y,rgb(tint),0.13+light.night*0.32);
+                    }
+                }
+            }
             c.terrain_column(column as i32, row, *end, depth as f32, color);
             *end = row;
         }
@@ -736,6 +753,27 @@ mod tests {
     }
 
     #[test]
+    fn panorama_travel_matches_camera_orientation() {
+        let ride = Ride::default();
+        let mut world = World::new(ride.seed, ride.region);
+        let scene = Scene::sample(&mut world, &ride);
+        let mut pose = scene.pose;
+        pose.point = Point { x: 130.0, z: 5.0 };
+        for (mode, camera, expected) in [
+            (Mode::Train, Camera::Landscape, 30.0),
+            (Mode::Train, Camera::Window, 30.0),
+            (Mode::Train, Camera::Carriage, 30.0),
+            (Mode::Train, Camera::Exterior, 30.0),
+            (Mode::Train, Camera::Driver, 5.0),
+            (Mode::Drive, Camera::Window, -30.0),
+            (Mode::Drive, Camera::Carriage, 30.0),
+        ] {
+            let view = View::new(pose, mode, camera, &scene.district);
+            assert!((view.screen_travel(pose.point, 100.0) - expected).abs() < 1e-8);
+        }
+    }
+
+    #[test]
     fn terrain_rays_and_sprites_agree_on_the_same_screen_column() {
         let ride = Ride::default();
         let mut world = World::new(ride.seed, ride.region);
@@ -859,7 +897,7 @@ mod tests {
 
     #[test]
     fn channel_and_docks_use_the_same_banks_in_every_world() {
-        for region in crate::checks::REGIONS {
+        for region in Region::ALL.iter().copied() {
             let ride = Ride { region, ..Ride::default() };
             let mut world = World::new(ride.seed, region);
             let scene = Scene::sample(&mut world, &ride);

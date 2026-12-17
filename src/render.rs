@@ -45,7 +45,7 @@ impl LiveView {
         now: std::time::Instant,
         resolution: (u32, u32),
         rgb: &mut Vec<u8>,
-    ) {
+    ) -> Scene {
         let scene = self.renderer.sample(ride);
         let age = self.start.map(|start| now.duration_since(start).as_secs_f64());
         if let Some(t) = age.filter(|&t| t < 0.55) {
@@ -62,6 +62,7 @@ impl LiveView {
             self.renderer.compose(ride, &scene);
         }
         self.renderer.canvas.scale_into(resolution.0, resolution.1, rgb);
+        scene
     }
 }
 
@@ -152,7 +153,8 @@ impl Renderer {
         sky::clouds(c, light, seed, seconds);
         let wet = scene.district.water(x);
         let lateral = view.lateral();
-        sky::waves(c, light, seed, seconds, -x * lateral);
+        let travel = view.screen_travel(scene.pose.point, scene.origin);
+        sky::waves(c, light, seed, seconds, travel);
         let coast = if region == Region::Komorebi {
             let proximity = 1.0 - smooth(((x - scene.origin).abs() - 190.0) / 1350.0);
             (proximity * smooth((lateral - 0.7) / 0.3)) as f32
@@ -160,12 +162,12 @@ impl Renderer {
             0.0
         };
         if coast < 1.0 {
-            let ridge_view = x + scene.pose.point.z * 1.5 + lateral * 1650.0;
-            landscape::ridges(c, &scene.district, ridge_view, light);
+            let ridge_view = scene.origin + lateral * 1650.0 - travel;
+            landscape::ridges(c, &scene.district, x, ridge_view, light);
         }
         if coast > 0.0 {
             c.layer((0, 85, 480, 90), coast, |c| {
-                art::coast_ridges(c, light, seed, scene.origin - x, 0);
+                art::coast_ridges(c, light, seed, travel, 0);
             });
         }
         if wet > 0.45 && weather.rain < 0.31 {
@@ -173,18 +175,16 @@ impl Renderer {
                 * smooth((f64::from(wet) - 0.45) / 0.12)
                 * smooth((0.56 - f64::from(light.night)) / 0.12);
             c.layer((0, 96, 480, 22), visibility as f32, |c| {
-                art::gulls(c, light, seed, x, seconds);
+                art::gulls(c, light, seed, scene.origin + travel, seconds);
             });
         }
         if region == Region::Cyberpunk {
-            landscape::cyberpunk_flyers(c, scene.district.map.key, x, seconds, light);
+            landscape::cyberpunk_flyers(c, scene.district.map.key, scene.origin + travel, seconds, light);
         }
         projection::render(c, scene, &view, light);
-        if region == crate::presets::Region::Cyberpunk {
-            landscape::cyberpunk_reflections(c, x, weather.wetness, light);
-        }
+
         if region == crate::presets::Region::Cyberpunk && mode == Mode::Train && view.broadside {
-            landscape::cyberpunk_railway(c, light, seconds);
+            landscape::cyberpunk_railway(c, light, seconds, travel);
         }
         if mode == Mode::Train {
             if view.broadside {

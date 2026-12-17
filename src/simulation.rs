@@ -49,13 +49,13 @@ impl Default for Ride {
 
 impl Ride {
     pub fn cycle_world(&mut self) {
-        self.region = match self.region {
-            Region::Komorebi => Region::Alpine,
-            Region::Alpine => Region::Nordlys,
-            Region::Nordlys => Region::Cyberpunk,
-            Region::Cyberpunk => Region::Komorebi,
-        };
-        // Manual positions and interactions belong to the previous geography.
+        self.region = Region::by_id((self.region.id() + 1) % Region::ALL.len() as u32).unwrap();
+        self.reset_route();
+    }
+
+    /// Boarding offsets and manual positions belong to the previous geography.
+    pub fn reset_route(&mut self) {
+        self.train_offset = 0.0;
         self.transfer = None;
         self.navigation = None;
         self.contact = None;
@@ -69,7 +69,7 @@ impl Ride {
             return Pose {
                 point: Point { x: train.x, z: 0.0 },
                 heading: 0.0,
-                speed: train.speed,
+                speed: if self.still { 0.0 } else { train.speed },
             };
         }
         let map = self.geography();
@@ -88,6 +88,9 @@ impl Ride {
             }
         });
         let mut pose = navigation.sample(map, self.mode, time);
+        if self.still {
+            pose.speed = 0.0;
+        }
         if let Some(contact) = self.obstruction() {
             pose.point = contact.point;
             pose.speed = 0.0;

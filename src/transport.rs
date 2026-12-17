@@ -1,5 +1,5 @@
-use crate::random::{hash, unit};
 use crate::presets::{Mode, Region};
+use crate::random::{hash, unit};
 use serde::{Deserialize, Serialize};
 
 const LEG_SECONDS: f64 = 700.0;
@@ -38,8 +38,12 @@ pub fn station(seed: u64, region: Region, number: i64) -> Station {
             ["Kai", "Nord", "Bru", "Vika", "Holm", "Dalen"],
         ),
         Region::Cyberpunk => (
-            ["Hinode", "Neon", "Kairo", "Shin", "Mizuki", "Akari", "Tenjin", "Sora"],
-            ["Market", "Canal", "Junction", "Heights", "Arcade", "Central"],
+            [
+                "Hinode", "Neon", "Kairo", "Shin", "Mizuki", "Akari", "Tenjin", "Sora",
+            ],
+            [
+                "Market", "Canal", "Junction", "Heights", "Arcade", "Central",
+            ],
         ),
     };
     let key = hash(seed ^ number as u64 ^ 0x9e3f);
@@ -153,5 +157,37 @@ pub fn train_time_at(seed: u64, region: Region, x: f64) -> f64 {
         leg_time_at(&nearby[0], &nearby[1], x)
     } else {
         leg_time_at(&nearby[1], &nearby[2], x)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StationCue {
+    Release,
+    Latch,
+}
+
+/// A station number uniquely identifies a visit within a seeded, non-looping
+/// route. Call only for uninterrupted train travel, with an exclusive start.
+pub fn station_cues(
+    seed: u64,
+    region: Region,
+    from: f64,
+    to: f64,
+    mut emit: impl FnMut(i64, f64, StationCue),
+) {
+    if to <= from {
+        return;
+    }
+    let mut stop = journey(seed, region, from).current;
+    while stop.arrival <= to {
+        for (at, cue) in [
+            (stop.arrival, StationCue::Release),
+            (stop.arrival + stop.dwell - 1., StationCue::Latch),
+        ] {
+            if from < at && at <= to {
+                emit(stop.number, at, cue);
+            }
+        }
+        stop = station(seed, region, stop.number + 1);
     }
 }
