@@ -1,7 +1,7 @@
 use crate::collision::{Contact, Reaction, Traffic};
 use crate::geography::{Geography, Point};
 use crate::navigation::{Course, Navigation, Pose};
-use crate::presets::{Camera, Mode, Region, Weather};
+use crate::presets::{Camera, Landscape, Mode, Region, Weather};
 use crate::transport::{self, Transfer};
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +12,8 @@ pub struct Ride {
     pub weather: Weather,
     pub camera: Camera,
     pub mode: Mode,
+    #[serde(default)]
+    pub landscape: Landscape,
     pub minutes: f64,
     pub elapsed: f64,
     // Boarding aligns the train schedule without rewinding weather or actors.
@@ -35,6 +37,7 @@ impl Default for Ride {
             weather: Weather::Auto,
             camera: Camera::Window,
             mode: Mode::Train,
+            landscape: Landscape::Corridor,
             minutes: 1050.0,
             elapsed: 0.0,
             train_offset: 0.0,
@@ -48,6 +51,30 @@ impl Default for Ride {
 }
 
 impl Ride {
+    pub fn valid(&self) -> bool {
+        self.landscape.supports(self.mode)
+            && self.elapsed.is_finite()
+            && self.elapsed.abs() <= 1.0e12
+            && self.train_offset.abs() <= 3.0e12
+            && (0.0..1440.0).contains(&self.minutes)
+            && self.navigation.is_none_or(|n| {
+                n.valid()
+                    && n.course.is_none_or(|c| {
+                        (c.start_throttle.is_none()
+                            || (self.mode.ramp_seconds() > 0. && !c.ease_in))
+                            && (self.mode != Mode::Lookout || (c.throttle == 0. && !c.ease_in))
+                    })
+            })
+            && self.yielding.len() <= crate::collision::YIELD_LIMIT
+            && self.yielding.iter().all(|response| response.valid())
+            && self
+                .contact
+                .is_none_or(|contact| self.navigation.is_some_and(|nav| contact.valid(nav)))
+            && self.transfer.is_none_or(|t| {
+                t.x.is_finite() && t.x.abs() < 3.0e13 && t.at.is_finite() && t.at.abs() <= 1.0e12
+            })
+    }
+
     pub fn cycle_world(&mut self) {
         self.region = Region::by_id((self.region.id() + 1) % Region::ALL.len() as u32).unwrap();
         self.reset_route();
@@ -60,6 +87,13 @@ impl Ride {
         self.navigation = None;
         self.contact = None;
         self.yielding.clear();
+    }
+
+    pub fn start_x(&self) -> f64 {
+        match self.landscape {
+            Landscape::Corridor => transport::journey(self.seed, self.region, 0.0).x,
+            Landscape::Shore => 0.0,
+        }
     }
 
     pub fn pose(&self) -> Pose {
@@ -77,7 +111,7 @@ impl Ride {
             let (x, at) = self
                 .transfer
                 .map(|t| (t.x, t.at))
-                .unwrap_or_else(|| (transport::journey(self.seed, self.region, 0.0).x, 0.0));
+                .unwrap_or_else(|| (self.start_x(), 0.0));
             Navigation {
                 at,
                 point: Point {
@@ -87,6 +121,13 @@ impl Ride {
                 course: None,
             }
         });
+        if self.mode == Mode::Lookout {
+            return Pose {
+                point: navigation.point,
+                heading: navigation.course.map_or(48., |c| c.heading),
+                speed: 0.,
+            };
+        }
         let mut pose = navigation.sample(map, self.mode, time);
         if self.still {
             pose.speed = 0.0;
@@ -148,12 +189,15 @@ impl Ride {
     }
 
     pub fn change_mode(&mut self, mode: Mode) {
-        if self.mode == mode {
+        if self.mode == mode || !self.landscape.supports(mode) {
             return;
         }
         let pose = self.pose();
         self.unfreeze();
-        let was_manual = self.navigation.and_then(|n| n.course);
+        let was_manual = self
+            .navigation
+            .filter(|_| self.mode.steerable())
+            .and_then(|n| n.course);
         self.mode = mode;
         if self.camera != Camera::Director {
             self.camera = mode.default_camera();
@@ -174,12 +218,23 @@ impl Ride {
             self.navigation = Some(Navigation {
                 at: self.travel_time(),
                 point: Point { x: pose.point.x, z },
-                course: was_manual.map(|course| Course {
-                    heading: pose.heading,
-                    start_heading: pose.heading,
-                    throttle: course.throttle,
-                    ease_in: false,
-                }),
+                course: if mode == Mode::Lookout {
+                    Some(Course {
+                        heading: pose.heading,
+                        start_heading: pose.heading,
+                        throttle: 0.,
+                        start_throttle: None,
+                        ease_in: false,
+                    })
+                } else {
+                    was_manual.map(|course| Course {
+                        heading: pose.heading,
+                        start_heading: pose.heading,
+                        throttle: course.throttle,
+                        start_throttle: None,
+                        ease_in: false,
+                    })
+                },
             });
         }
     }
@@ -192,6 +247,9 @@ impl Ride {
     }
 
     pub fn turn_around(&mut self) {
+        if !self.mode.steerable() {
+            return;
+        }
         let heading = (self.pose().heading + 180.0).rem_euclid(360.0);
         self.steer(0.0, 0.0);
         if let Some(course) = self.navigation.as_mut().and_then(|nav| nav.course.as_mut()) {
@@ -201,6 +259,9 @@ impl Ride {
     }
 
     pub fn follow(&mut self) {
+        if !self.mode.steerable() {
+            return;
+        }
         let point = self.pose().point;
         self.unfreeze();
         self.navigation = Some(Navigation {
@@ -214,6 +275,9 @@ impl Ride {
     }
 
     pub fn steer(&mut self, turn: f64, throttle: f64) {
+        if !self.mode.steerable() {
+            return;
+        }
         let pose = self.pose();
         let course = self.navigation.and_then(|n| n.course);
         let target = course.map_or(pose.heading, |course| course.heading);
@@ -226,6 +290,8 @@ impl Ride {
                 heading: (target + turn).rem_euclid(360.0),
                 start_heading: pose.heading.rem_euclid(360.0),
                 throttle: (speed + throttle).clamp(0.0, 1.0),
+                start_throttle: (self.mode.ramp_seconds() > 0.)
+                    .then(|| (pose.speed / self.mode.speed()).clamp(0., 1.)),
                 ease_in: false,
             }),
         });

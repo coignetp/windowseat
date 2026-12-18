@@ -8,6 +8,7 @@ description = "An endless pixel-art railway journey for Ghostty"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
 serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -17,5 +18,4 @@ crc32fast = "1.5"
 crossterm = "0.29"
 flate2 = "1.1"
 libc = "0.2"
-serde_json = { version = "1", features = ["float_roundtrip"] }
 signal-hook = "0.3"

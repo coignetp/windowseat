@@ -52,29 +52,11 @@ impl State {
         // their history and bookmarks usable; the next save records them under
         // the current terrain version.
         state.generation = GENERATION;
-        let valid = |ride: &Ride| {
-            ride.elapsed.is_finite()
-                && ride.elapsed.abs() <= 1.0e12
-                && ride.train_offset.abs() <= 3.0e12
-                && (0.0..1440.0).contains(&ride.minutes)
-                && ride.navigation.is_none_or(|n| n.valid())
-                && ride.yielding.len() <= crate::collision::YIELD_LIMIT
-                && ride.yielding.iter().all(|response| response.valid())
-                && ride
-                    .contact
-                    .is_none_or(|contact| ride.navigation.is_some_and(|nav| contact.valid(nav)))
-                && ride.transfer.is_none_or(|t| {
-                    t.x.is_finite()
-                        && t.x.abs() < 3.0e13
-                        && t.at.is_finite()
-                        && t.at.abs() <= 1.0e12
-                })
-        };
         if state
             .ride
             .iter()
             .chain(&state.bookmarks)
-            .any(|ride| !valid(ride))
+            .any(|ride| !ride.valid())
         {
             return Err(io::Error::other(
                 "Saved ride has an invalid time or position.",
@@ -84,6 +66,9 @@ impl State {
     }
 
     pub fn record(path: &Path, ride: &Ride, bookmark: bool) -> io::Result<usize> {
+        if !ride.valid() {
+            return Err(io::Error::other("Invalid ride"));
+        }
         if let Some(parent) = path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
@@ -150,9 +135,13 @@ pub fn moment(ride: &Ride) -> String {
     let navigation = ride.navigation.map_or_else(String::new, |n| {
         let start = format!(" --start {},{} --start-at {}", n.point.x, n.point.z, n.at);
         if let Some(course) = n.course {
+            let initial = course
+                .start_throttle
+                .map(|t| format!(" --initial-throttle {t}"))
+                .unwrap_or_default();
             let ramp = if course.ease_in { " --ease-in" } else { "" };
             format!(
-                "{start} --heading {} --initial-heading {} --throttle {}{ramp}",
+                "{start} --heading {} --initial-heading {} --throttle {}{initial}{ramp}",
                 course.heading, course.start_heading, course.throttle
             )
         } else {
@@ -180,6 +169,11 @@ pub fn moment(ride: &Ride) -> String {
         format!(" --train-offset {}", ride.train_offset)
     };
     let still = if ride.still { " --still" } else { "" };
-    format!("windowseat {} --generation {GENERATION} --seed {} --world {} --weather {} --camera {} --clock-base {} --at {}{schedule}{transfer}{navigation}{contact}{yielding}{still}",
+    let landscape = if ride.landscape == crate::presets::Landscape::Corridor {
+        String::new()
+    } else {
+        format!(" --landscape {}", ride.landscape)
+    };
+    format!("windowseat {}{landscape} --generation {GENERATION} --seed {} --world {} --weather {} --camera {} --clock-base {} --at {}{schedule}{transfer}{navigation}{contact}{yielding}{still}",
         ride.mode,ride.seed,ride.region,ride.weather,ride.camera,ride.minutes,ride.elapsed)
 }

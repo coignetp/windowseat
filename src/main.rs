@@ -71,7 +71,7 @@ fn simulate(opt: &Options, seconds: f64) -> Result<()> {
     let mut ride = opt.ride.clone();
     let mut engine = Engine::new(&ride);
     engine.advance(&mut ride, opt.ride.elapsed);
-    let mut world = world::World::new(ride.seed, ride.region);
+    let mut world = world::World::for_ride(&ride);
     let mut peak = 0;
     let mut stops = 0;
     let mut last_station = None;
@@ -125,6 +125,12 @@ fn route_text(ride: &Ride, rate: f64, paused: bool) -> String {
     let speed = if paused || ride.still { 0.0 } else { rate };
     if ride.mode != Mode::Train {
         let pose = ride.pose();
+        if ride.mode == Mode::Lookout {
+            return format!(
+                "lookout · {:.1}, {:+.1} m · bearing {:.0}° · {clock} · {weather} · seed {}",
+                pose.point.x, pose.point.z, pose.heading, ride.seed
+            );
+        }
         let control = if let Some(contact) = ride.obstruction() {
             if ride.traffic_release(contact).is_some() {
                 "car pulling over".to_string()
@@ -137,6 +143,14 @@ fn route_text(ride: &Ride, rate: f64, paused: bool) -> String {
             "following".to_string()
         };
         let altitude = geography::Geography::new(ride.seed, ride.region).elevation(pose.point);
+        if ride.landscape == presets::Landscape::Shore {
+            return format!(
+                "{} · {control} · {:.0} km/h · shore · {clock} · {weather} · seed {}",
+                ride.mode,
+                pose.speed * 3.6 * speed,
+                ride.seed
+            );
+        }
         let stations = transport::around(ride.seed, ride.region, pose.point.x);
         let nearest = stations
             .iter()
@@ -234,6 +248,25 @@ impl Playback {
     }
 }
 
+fn advance_playback(
+    engine: &mut Engine,
+    recording: &mut Option<windowseat::experience::Sampler>,
+    ride: &mut Ride,
+    elapsed: f64,
+) -> Result<()> {
+    if let Some(sampler) = recording {
+        let camera = ride.camera;
+        let old_mode = ride.mode;
+        *ride = sampler.state_at(elapsed.max(sampler.recording().initial.elapsed))?;
+        if ride.mode == old_mode {
+            ride.camera = camera;
+        }
+    } else {
+        engine.advance(ride, elapsed);
+    }
+    Ok(())
+}
+
 fn ride(opt: &Options) -> Result<()> {
     let stop = Arc::new(AtomicBool::new(false));
     for signal in [
@@ -247,6 +280,7 @@ fn ride(opt: &Options) -> Result<()> {
     let mut placement = screen.placement(opt.resolution)?;
     let mut ride = opt.ride.clone();
     let mut engine = Engine::new(&ride);
+    let mut recording = opt.recording.clone().map(|r| r.prepare()).transpose()?;
     let mut internal = Vec::new();
     let mut native = Vec::new();
     let mut renderer = render::LiveView::new(&ride, opt.cache);
@@ -276,7 +310,7 @@ fn ride(opt: &Options) -> Result<()> {
     let mut audio = audio::Audio::new(opt.volume, dir);
     while !stop.load(Ordering::Relaxed) {
         let now = Instant::now();
-        engine.advance(&mut ride, play.elapsed(now));
+        advance_playback(&mut engine, &mut recording, &mut ride, play.elapsed(now))?;
         let contact = ride.obstruction();
         if contact != previous_contact {
             if let Some(contact) = contact {
@@ -396,7 +430,7 @@ fn ride(opt: &Options) -> Result<()> {
             }
             Ok(Event::Key(key)) if key.kind != KeyEventKind::Release => {
                 let now = Instant::now();
-                engine.advance(&mut ride, play.elapsed(now));
+                advance_playback(&mut engine, &mut recording, &mut ride, play.elapsed(now))?;
                 let mut message = None;
                 let old_camera = ride.camera;
                 let old_mode = ride.mode;
@@ -416,7 +450,13 @@ fn ride(opt: &Options) -> Result<()> {
                         }
                     }
                     KeyCode::Tab => overlay = !overlay,
-                    KeyCode::Left => ride.elapsed = (ride.elapsed - 30.0).max(0.0),
+                    KeyCode::Left => {
+                        ride.elapsed = (ride.elapsed - 30.0).max(
+                            recording
+                                .as_ref()
+                                .map_or(0., |r| r.recording().initial.elapsed),
+                        )
+                    }
                     KeyCode::Right => ride.elapsed = (ride.elapsed + 30.0).min(1.0e12),
                     KeyCode::Up => play.rate = (play.rate * 1.5).min(8.0),
                     KeyCode::Down => play.rate = (play.rate / 1.5).max(0.25),
@@ -426,15 +466,20 @@ fn ride(opt: &Options) -> Result<()> {
                         };
                         ride.camera = camera;
                     }
+                    KeyCode::Char('c' | 'C') => ride.change_mode(Mode::Cycle),
+                    KeyCode::Char('o' | 'O') => ride.change_mode(Mode::Lookout),
+                    KeyCode::Char('t' | 'T') if !ride.landscape.supports(Mode::Train) => {
+                        message = Some("The shore has no rail route".into())
+                    }
                     KeyCode::Char('t' | 'T') => ride.change_mode(Mode::Train),
                     KeyCode::Char('w' | 'W') => ride.change_mode(Mode::Walk),
                     KeyCode::Char('d' | 'D') => ride.change_mode(Mode::Drive),
                     KeyCode::Char('a' | 'A') => ride.change_mode(Mode::Sail),
-                    KeyCode::Char('j' | 'J') if ride.mode != Mode::Train => ride.steer(-12.0, 0.0),
-                    KeyCode::Char('l' | 'L') if ride.mode != Mode::Train => ride.steer(12.0, 0.0),
-                    KeyCode::Char('i' | 'I') if ride.mode != Mode::Train => ride.steer(0.0, 0.20),
-                    KeyCode::Char('k' | 'K') if ride.mode != Mode::Train => ride.steer(0.0, -0.20),
-                    KeyCode::Char('f' | 'F') if ride.mode != Mode::Train => {
+                    KeyCode::Char('j' | 'J') if ride.mode.steerable() => ride.steer(-12.0, 0.0),
+                    KeyCode::Char('l' | 'L') if ride.mode.steerable() => ride.steer(12.0, 0.0),
+                    KeyCode::Char('i' | 'I') if ride.mode.steerable() => ride.steer(0.0, 0.20),
+                    KeyCode::Char('k' | 'K') if ride.mode.steerable() => ride.steer(0.0, -0.20),
+                    KeyCode::Char('f' | 'F') if ride.mode.steerable() => {
                         if ride.navigation.is_some_and(|nav| nav.course.is_some()) {
                             ride.follow();
                             message = Some("Following the route".into());
@@ -443,7 +488,7 @@ fn ride(opt: &Options) -> Result<()> {
                             message = Some("Manual steering".into());
                         }
                     }
-                    KeyCode::Char('r' | 'R') if ride.mode != Mode::Train => ride.turn_around(),
+                    KeyCode::Char('r' | 'R') if ride.mode.steerable() => ride.turn_around(),
                     KeyCode::Char('g' | 'G') => {
                         ride.cycle_world();
                         message = Some(format!("World {}", ride.region));
@@ -478,6 +523,13 @@ fn ride(opt: &Options) -> Result<()> {
                         message = Some(format!("Ambience {:.0}%", audio.volume * 100.0));
                     }
                     _ => continue,
+                }
+                // Taking control branches from this instant. Camera and playback
+                // changes leave the recorded input stream intact.
+                if old_mode != ride.mode
+                    || matches!(key.code, KeyCode::Char(ch) if "gGnNjJlLiIkKfFrR".contains(ch))
+                {
+                    recording = None;
                 }
                 let jump = matches!(
                     key.code,
@@ -531,7 +583,7 @@ fn work() -> Result<()> {
         let mut rgb = Vec::new();
         let (w, h) = opt.resolution;
         if opt.diagnostic {
-            let mut world = world::World::new(opt.ride.seed, opt.ride.region);
+            let mut world = world::World::for_ride(&opt.ride);
             let scene = scene::Scene::sample(&mut world, &opt.ride);
             diagnostic::DiagnosticRenderer::default().frame(&scene, w, h, &mut rgb);
         } else {

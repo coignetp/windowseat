@@ -299,7 +299,7 @@ fn district_at(world: &World, x: f64) -> District {
     District {
         region: world.region,
         map: world.geography(),
-        stops: std::array::from_fn(|i| stations[i].x),
+        stops: stations.iter().map(|s| s.x).collect(),
         lamps: stations
             .iter()
             .flat_map(|station| [-33.0, 44.0].map(|offset| crate::geography::Point {
@@ -502,7 +502,7 @@ fn verge_plants_clear_routes_and_water_at_chunk_edges() {
                 }
                 let mut count = 0;
                 for plant in &scene.objects {
-                    if !matches!(plant.object, Object::Verge(_)) {
+                    if !matches!(plant.object, Object::Verge(..)) {
                         continue;
                     }
                     count += 1;

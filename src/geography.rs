@@ -1,4 +1,4 @@
-use crate::presets::{Mode, Region};
+use crate::presets::{Mode, Region, Route};
 use crate::random::{hash, unit};
 use crate::world::{noise, smooth, Feature, FeatureKind};
 use serde::{Deserialize, Serialize};
@@ -166,19 +166,21 @@ impl Section {
     }
 
     pub fn follow(self, mode: Mode) -> f64 {
-        match mode {
-            Mode::Train => 0.0,
-            Mode::Walk => self.path,
-            Mode::Drive => self.road + 1.6,
-            Mode::Sail => self.shore + ((self.opposite - self.shore) * 0.092).clamp(10.0, 41.0),
+        match mode.profile().route {
+            Route::Rail => 0.0,
+            Route::Path => self.path,
+            Route::Fixed => self.shore - 13.0,
+            Route::Road => self.road + 1.6,
+            Route::Channel => self.shore + ((self.opposite - self.shore) * 0.092).clamp(10.0, 41.0),
         }
     }
 
     pub fn banks(self, mode: Mode) -> (f64, f64) {
-        match mode {
-            Mode::Train => (0.0, 0.0),
-            Mode::Walk | Mode::Drive => (f64::NEG_INFINITY, self.shore - 0.8),
-            Mode::Sail => (self.shore + 1.2, self.opposite - 1.2),
+        match mode.profile().route {
+            Route::Rail => (0.0, 0.0),
+            Route::Fixed => (f64::NEG_INFINITY, f64::INFINITY),
+            Route::Path | Route::Road => (f64::NEG_INFINITY, self.shore - 0.8),
+            Route::Channel => (self.shore + 1.2, self.opposite - 1.2),
         }
     }
 

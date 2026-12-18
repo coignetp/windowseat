@@ -187,3 +187,61 @@ native review command in place of the manual camera and frame count.
 The leading timestamp is the first simulation sample after a switch.
 Use the fractional time beside the cue reason to seek to the cut. Add
 0.6 s for the midpoint and 1.2 s for the end of a dissolve.
+
+## Add a travel profile on an existing path
+
+Use Cycle as the example. Begin in `tests/experiences.rs` with a route
+assertion, a stop before an obstacle and the same manual course sampled
+at 30 and 60 Hz. Keep Walk as a control. If adding a new profile, the
+missing Mode variant should be the first failing build.
+
+1. Append a stable ID to Mode in `src/presets.rs`. Choose an existing Route,
+   top speed, eye and landscape heights, half-extents for contact and
+   default camera. Declare a throttle ramp if needed. Cycle follows Path
+   at 6 m/s with a two-second full braking interval.
+2. Check the existing surface and motion rules in `src/geography.rs`,
+   `src/navigation.rs`, `src/simulation.rs` and `src/collision.rs`.
+   Shared path profiles consume these rules directly. Only add behavior
+   for a new physical requirement. Keep input history in absolute seconds
+   in `src/experience.rs`. Preserve the initial throttle when resuming a ramp.
+3. Register native help, selection and keys in `src/cli.rs` and
+   `src/main.rs`. Choose an ambience in `src/audio.rs`. Check the
+   shared command in `src/persistence.rs`. The catalog example lists all
+   modes automatically. Add a default view in `web/index.html` and test
+   the stable ID and replay in `tests/viewer.mjs`.
+4. Add a case to `tests/world_cases.json`. Run the following checks and
+   inspect path alignment during a turn. In the example, the rider slows
+   at second four and resumes following at second six.
+
+```sh
+cargo test --locked --test experiences
+cargo run --release --locked --example journeys
+python3 scripts/world_review.py run cycle --stage motion --fps 60
+python3 scripts/world_review.py run walk --stage motion --fps 60
+```
+
+## Add a wind-driven feature on the shore
+
+Start with the lookout test in `tests/experiences.rs`. Assert that a
+specific plant keeps its root while its tip moves. A constant bend should
+fail the motion assertion. Sampling twice at the same instant should
+produce identical pixels.
+
+1. Place candidates in `World::scenery` in `src/world.rs`. Give each
+   absolute cell and member a stable key. Extend generation beyond the
+   visible bounds to cover neighboring objects that compete for space.
+2. Resolve support and spacing in `src/scene.rs`. Use the anchor,
+   key, conditions and seconds from AnimationContext in `src/animation.rs`.
+   The existing plant function returns reed classification and bend.
+   Keep the root stationary. Inspect it before and after chunk eviction.
+3. Consume the pose in `src/projection.rs` and the matching sprite.
+   For a new object variant, assign a map color in `src/diagnostic.rs`
+   and a unique track ID in `examples/world_review.rs`. Keep the old boat
+   track as an independent control.
+4. Run both cases below. Check the map and vegetation pass. The lookout
+   should show fixed ground as the cyclist passes the same shore.
+
+```sh
+python3 scripts/world_review.py run lookout --stage motion --seconds .5 --passes
+python3 scripts/world_review.py run cycle --stage scene --around 128 --seconds .5 --cold
+```

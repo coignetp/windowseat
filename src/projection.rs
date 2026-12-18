@@ -47,13 +47,8 @@ impl View {
             // Keep the outside train shot above the raised near-bank relief.
             _ if broadside => 41.0,
             (Camera::Exterior, _) => 7.5,
-            (Camera::Driver, Mode::Walk) => 1.65,
-            (Camera::Driver, Mode::Drive) => 1.45,
-            (Camera::Driver, Mode::Sail) => 2.2,
-            (_, Mode::Walk) => 2.8,
-            (_, Mode::Drive) => 2.45,
-            (_, Mode::Sail) => 3.8,
-            (_, Mode::Train) => 3.5,
+            (Camera::Driver, _) => mode.profile().eye_height,
+            _ => mode.profile().landscape_height,
         };
         Self {
             heading,
@@ -313,7 +308,7 @@ impl GroundColors {
             });
         }
         let rails = z.abs();
-        if rails < 2.15 {
+        if !district.stops.is_empty() && rails < 2.15 {
             return Some(if (0.66..0.88).contains(&rails) {
                 self.rail
             } else if crossing {
@@ -593,7 +588,7 @@ pub fn render(
                 FeatureKind::Boat | FeatureKind::Car | FeatureKind::Person => layers.moving,
                 _ => layers.structures,
             },
-            Object::Verge(_) => layers.vegetation,
+            Object::Verge(..) => layers.vegetation,
             Object::Ferry(..) | Object::Attachment(_) => layers.moving,
             _ => layers.structures,
         };
@@ -708,13 +703,11 @@ pub fn render(
                     Sprite::new(x, y, size).streetlamp(c, local_light);
                 }
             }
-            Object::Verge(key) => {
+            Object::Verge(key, plant) => {
                 let size = (scale * 0.10).min(2.2);
                 if size >= 0.18 {
-                    let gust = crate::animation::breeze(scene.seconds, point.x);
-                    let local = (scene.seconds * 1.7 + f64::from(unit(key)) * 6.0).sin();
-                    let bend = (gust + local * 0.35) * (1.2 + f64::from(scene.weather.wind));
-                    if (scene.district.map.section(point.x).shore - point.z).abs() < 5.0 {
+                    let bend = plant.bend;
+                    if plant.reeds {
                         Sprite::new(x, y, size * 1.6).reeds(c, local_light, key, bend);
                     } else {
                         Sprite::new(x, y, size).verge(c, local_light, scene.district.region, key, bend);

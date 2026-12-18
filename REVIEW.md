@@ -376,3 +376,33 @@ converted them to 48 kHz mono WAVs under `target/plan-review/`. The synthesis
 test asserts samples stay below clipping. No human listening or hardware
 latency measurement was performed. Physical display pacing, a full
 normal-speed ride review, and hardware listening remain open.
+
+## Journey API and shore verification · 2026-12-18
+
+Compared the release binary from b130b5c against the new renderer at
+320×180, generation 3, 09:00 and clear weather. All 56 PNGs were identical.
+The matrix used seeds 1984 and 1985 in all four regions with Window at
+410.741 s, Landscape at 187 s, Director at 115.354 s and Driver at 539 s
+on the train, walking and sailing at 14 s in Landscape and driving at
+38 s in Driver. The local comparison lives under `target/engine-baseline/`.
+
+The first shore boundary test exposed a verge plant entering the scene
+141 m ahead when the bicycle crossed x = 768 m. Increasing the shore
+candidate range from 11 to 15 columns on each side kept anchors within
+150 m stable across that boundary. The corridor retains its original range.
+
+The release script passed the Rust suite (123 passed, eight ignored),
+temporary installation, terminal smoke checks and train simulation.
+The Wasm build, Node viewer checks and six Python review tests passed.
+The 100-seed sweep verified 400 corridor routes. The sequence review wrote
+its report to `target/engine-baseline/sequences/metrics.json`. Completion
+does not classify every flagged pair. Native exports, shared commands and
+the Rust example produced identical cycling and lookout PNGs at 5 s.
+
+Both 1,800-second headless shore simulations peaked at nine cached chunks
+on seed 1984. The cyclist covered 10.8 km. The lookout stayed fixed.
+Separate 120-frame release benchmarks at 480×270 with Zlib and output to
+/dev/null measured p50 and p95 generation times of 8.50 and 9.04 ms for
+cycling and 7.81 and 8.20 ms for lookout. These are local CPU measurements.
+Physical display pacing, normal-speed visual review and hardware listening
+remain open.

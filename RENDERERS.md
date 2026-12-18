@@ -1,11 +1,83 @@
 # Renderer boundary
 
-`Scene::sample` is the input boundary for presentation. Generation, route
-simulation, collision responses, weather conditions and world anchored
-animation have already been resolved when it returns. A renderer receives the
-same `Scene` plus the `Ride` presentation settings and maps its coordinates in
-meters: `x` follows the route, `z` crosses it, and `altitude` is height above
-the local datum.
+## Sample once and draw multiple views
+
+```rust
+use windowseat::{
+    diagnostic::DiagnosticRenderer,
+    experience::Experience,
+    presets::{Camera, Landscape, Mode},
+    render::Renderer,
+    simulation::Ride,
+};
+
+fn render() -> Result<(), &'static str> {
+    let ride = Ride {
+        landscape: Landscape::Shore,
+        mode: Mode::Cycle,
+        camera: Camera::Driver,
+        ..Ride::default()
+    };
+    let mut journey = Experience::new(ride.clone()).prepare()?;
+    let scene = journey.sample(30.0)?;
+    let mut pixels = Renderer::default();
+    let mut rgb = Vec::new();
+    let mut map = Vec::new();
+    pixels.draw(&scene, Camera::Driver, 480, 270, &mut rgb)?;
+    DiagnosticRenderer::default().draw(&scene, 480, 270, &mut map)?;
+
+    let pose = scene.observer().pose;
+    let mut fixed = Experience::lookout(ride, pose.point, pose.heading).prepare()?;
+    pixels.draw(&fixed.sample(60.0)?, Camera::Landscape, 480, 270, &mut rgb)?;
+    Ok(())
+}
+```
+
+Samplers accept absolute seconds from the initial elapsed time through
+10¹². Each result owns its data and survives later seeks. Use `state_at`
+for a resumable Ride. To pin an interactive journey with prior reactions,
+record a transfer to Lookout at the desired time. The explicit lookout
+constructor starts a fresh route at the supplied point.
+
+Both draw methods replace a caller-owned buffer with tightly packed RGB8,
+top row first. Dimensions must be positive, at most 8192 per axis and at
+most 16,777,216 pixels. Invalid requests leave the buffer unchanged.
+The checked pixel API reserves Carriage for trains. The legacy frame
+wrappers retain the exploration camera shortcuts.
+
+The observer uses meters along the route (x) and across it (z). Heading
+runs from +x toward +z in degrees. Eye height and ground elevation are
+separate. Shore scenes have empty station, stop and pole lists. Match
+`Object::Verge(id, pose)` for a plant's identity, reed classification and
+wind displacement. Existing Rust struct literals need the new landscape
+and optional starting throttle fields. Older serialized rides default to
+the corridor and constant throttle.
+
+## Recording and WebAssembly
+
+Use [the example](examples/journeys.rs) to generate schema 1 JSON for world
+generation 3. Supply up to 4096 inputs in nondecreasing absolute seconds.
+Equal times preserve array order. Steering takes a turn in degrees and a
+throttle delta from −1 to 1. Follow, reverse and transfer are separate
+actions. Re-prepare after editing the recording to discard old checkpoints.
+
+Allocate with `windowseat_new` and release with `windowseat_free`. The
+original `windowseat_frame` remains available. The v1 entry points share
+one exclusive engine handle per viewer.
+
+1. Call `windowseat_preset_v1(handle, seed, region, landscape, mode)` with
+   a BigInt seed and numeric catalog IDs. A return value of 1 means success.
+2. To use a recording instead, reserve up to 1 MiB with
+   `windowseat_buffer_v1(handle, length)`. Copy the raw UTF-8 bytes into
+   Wasm memory at the returned nonzero address. Call
+   `windowseat_load_v1(handle)` for the start time. A negative result leaves
+   the last valid recording active.
+3. Call `windowseat_frame_v1(handle, seconds, camera)` with a camera ID or
+   −1 for the recorded view. Zero indicates an error. Read 480 × 270 × 3
+   bytes before the next engine call. Recreate typed arrays after memory
+   growth and discard all pointers after release.
+
+## Scene contents
 
 Fixed roadside, station, junction and bridge candidates are selected by
 `World::scenery`; keyed vegetation patches and catenary anchors are also

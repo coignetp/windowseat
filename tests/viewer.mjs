@@ -7,6 +7,8 @@ const catalog = JSON.parse(readFileSync("target/catalog.json", "utf8"));
 const listeners = {},
   controls = {};
 for (const [id, names] of Object.entries({
+  mode: ["Train", "Walk", "Drive", "Sail", "Cycle", "Lookout"],
+  landscape: ["Corridor", "Shore"],
   region: ["Komorebi", "Alpine", "Nordlys", "Cyberpunk"],
   camera: ["Window", "Carriage", "Driver", "Exterior", "Landscape", "Director"],
 })) {
@@ -24,6 +26,11 @@ for (const [id, names] of Object.entries({
   );
   controls[id] = {
     id,
+    parentElement: {},
+    add(option) {
+      this.options.push(option);
+      options.push([Number(option.value), option.label]);
+    },
     options: options.map(([value]) => ({ value: String(value) })),
     set value(value) { this.selectedIndex = this.options.findIndex(o => o.value === value); },
     selectedIndex: 0,
@@ -43,7 +50,8 @@ controls.scene = {
 };
 controls.pause = { addEventListener: (_, fn) => (listeners.pause = fn) };
 controls.status = {};
-controls.seed = { max: "4294967295", addEventListener: (_, fn) => (listeners.input = fn) };
+controls.recording = {addEventListener: (_, fn) => (listeners.file = fn)};
+controls.seed = { parentElement: {}, max: "4294967295", addEventListener: (_, fn) => (listeners.input = fn) };
 controls["seed-label"] = {};
 controls["speed-label"] = {};
 for (const id of ["share", "fullscreen"]) {
@@ -61,6 +69,7 @@ const context = vm.createContext({
   navigator: { clipboard: { writeText: url => (shared = url) } },
   document: { ...events, querySelector: (id) => controls[id.slice(1)] },
   HTMLInputElement: class {},
+  Option: class { constructor(label, value) { Object.assign(this, {label, value}); } },
   performance: { now: () => 539900 },
   console,
   ImageData: class {
@@ -97,7 +106,7 @@ context.location = new URL(shared);
 controls.region.selectedIndex = 0;
 controls.camera.selectedIndex = 2;
 await load();
-assert.equal(controls.seed.value, 1984);
+assert.equal(controls.seed.value, "1984");
 assert.equal(controls.region.value, 3);
 assert.equal(controls.camera.value, 0);
 await listeners.fullscreen();
@@ -172,3 +181,29 @@ assert.deepEqual({ ...reports[0] }, {
 });
 await listeners.share();
 assert.ok(!new URL(shared).searchParams.has("pacing"));
+
+// Full width seeds, new presets and loading a native replay without JS number conversion.
+context.location = new URL("https://example.test/?seed=18446744073709551615&mode=5&landscape=1&camera=4");
+await load();
+tick(0);
+const lookout = pixels;
+assert.equal(controls.mode.value, 5);
+assert.ok(controls.mode.options[0].disabled);
+await listeners.share();
+assert.equal(new URL(shared).searchParams.get("seed"), "18446744073709551615");
+tick(30000);
+assert.notDeepEqual(lookout, pixels);
+controls.mode.selectedIndex = 4;
+listeners.change({target: controls.mode});
+tick(30000);
+assert.equal(controls.camera.value, 2);
+const cycling = pixels;
+const bytes = Buffer.from(JSON.stringify({
+  schema: 1, generation: 3, inputs: [],
+  initial: {seed: 0, region: "cyberpunk", landscape: "shore", mode: "cycle",
+    minutes: 1050, weather: "auto", camera: "driver", elapsed: 30, still: false}
+}).replace('"seed":0', '"seed":18446744073709551615'));
+controls.recording.files = [{name: "cycle.json", size: bytes.length, arrayBuffer: async () => bytes}];
+await listeners.file();
+tick(31000);
+assert.deepEqual(pixels, cycling);

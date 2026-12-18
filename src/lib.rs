@@ -4,6 +4,7 @@ mod atmosphere;
 pub mod collision;
 pub mod diagnostic;
 pub mod director;
+pub mod experience;
 pub mod geography;
 mod landscape;
 pub mod navigation;

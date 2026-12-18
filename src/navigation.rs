@@ -12,6 +12,8 @@ pub struct Course {
     pub heading: f64,
     pub start_heading: f64,
     pub throttle: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_throttle: Option<f64>,
     #[serde(default)]
     pub ease_in: bool,
 }
@@ -39,6 +41,9 @@ impl Navigation {
                 course.heading.is_finite()
                     && course.start_heading.is_finite()
                     && (0.0..=1.0).contains(&course.throttle)
+                    && course
+                        .start_throttle
+                        .is_none_or(|t| (0.0..=1.0).contains(&t))
             })
     }
 
@@ -65,16 +70,34 @@ impl Navigation {
         };
 
         // A restart uses the integral of a linear throttle ramp and the same analytic turn.
-        let (since, rate) = if course.ease_in {
-            let time = since.max(0.0);
-            let ramp = time.min(RESTART_SECONDS);
-            (
-                time - ramp + ramp * ramp / (2.0 * RESTART_SECONDS),
-                ramp / RESTART_SECONDS,
-            )
-        } else {
-            (since, 1.0)
-        };
+        // Integrate speed analytically. For a ramp, turn along the distance
+        // travelled so a stationary bike cannot slide sideways while braking.
+        let (since, rate, throttle) =
+            if let Some(start) = course.start_throttle.filter(|_| mode.ramp_seconds() > 0.) {
+                let time = since.max(0.);
+                let duration = (course.throttle - start).abs() * mode.ramp_seconds();
+                let ramp = time.min(duration);
+                let current = if duration == 0. {
+                    course.throttle
+                } else {
+                    start + (course.throttle - start) * ramp / duration
+                };
+                (
+                    ramp * (start + current) * 0.5 + (time - ramp) * course.throttle,
+                    current,
+                    1.,
+                )
+            } else if course.ease_in {
+                let time = since.max(0.0);
+                let ramp = time.min(RESTART_SECONDS);
+                (
+                    time - ramp + ramp * ramp / (2.0 * RESTART_SECONDS),
+                    ramp / RESTART_SECONDS,
+                    course.throttle,
+                )
+            } else {
+                (since, 1.0, course.throttle)
+            };
         let initial_heading = course.start_heading.rem_euclid(360.0);
         let target_heading = course.heading.rem_euclid(360.0);
         let from = initial_heading.to_radians();
@@ -94,7 +117,7 @@ impl Navigation {
             )
         };
 
-        let speed = course.throttle * mode.speed();
+        let speed = throttle * mode.speed();
         let x = self.point.x + dx * speed;
         let section = map.section(x);
         let z_unclamped = section.shore + (origin - start.shore) + dz * speed;

@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, fs, path::Path, time::Instant};
 use windowseat::{
     diagnostic::DiagnosticRenderer,
     png::png,
-    presets::{Camera, Mode, Region, Weather},
+    presets::{Camera, Landscape, Mode, Region, Weather},
     render::{Layers, Renderer, View},
     scene::{Object, Scene},
     simulation::{Engine, Ride},
@@ -25,6 +25,8 @@ struct Case {
     weather: Weather,
     camera: Camera,
     mode: Mode,
+    #[serde(default)]
+    landscape: Landscape,
     start: f64,
     fps: u32,
     frames: u32,
@@ -129,7 +131,7 @@ fn trace(scene: &Scene, camera: Camera) -> Value {
             }
             Object::Planter(id) => (format!("planter-{id}"), "planter"),
             Object::BicycleRack(id) => (format!("rack-{id}"), "rack"),
-            Object::Verge(id) => (format!("verge-{id}"), "verge"),
+            Object::Verge(id, _) => (format!("verge-{id}"), "verge"),
             Object::Station(i) => (format!("station-{}", scene.stations[i].number), "station"),
             other => {
                 let name = match other {
@@ -177,6 +179,9 @@ fn trace(scene: &Scene, camera: Camera) -> Value {
         "tracks":tracks,"camera":scene.director,"active":active,
         "weather":format!("{:?}",scene.weather),"light":[scene.light.horizon,scene.light.water],
         "train_x":scene.pose.point.x,"landmarks":landmarks,
+        "observer":{"x":scene.pose.point.x,"z":scene.pose.point.z,
+            "heading":scene.pose.heading,"ground":scene.observer().ground_meters,
+            "speed":scene.pose.speed,"mode":scene.mode},
         "pose":format!("{:?}",scene.pose)
     })
 }
@@ -383,13 +388,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         region: c.world,
         camera: c.camera,
         mode: c.mode,
+        landscape: c.landscape,
         weather: c.weather,
         minutes: c.minutes,
         elapsed: c.start,
         ..Ride::default()
     };
     let mut engine = Engine::new(&ride);
-    let mut world = World::new(c.seed, c.world);
+    let mut world = World::for_ride(&ride);
     let mut art = Renderer::new(&ride, c.cache);
     let on = |name: &str| c.layers.iter().any(|s| s == name);
     art.layers = Layers {
@@ -421,7 +427,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let x = pose.point.x;
         let start = Instant::now();
         if !c.cache {
-            world = World::new(c.seed, c.world);
+            world = World::for_ride(&ride);
         }
         world.load(x);
         let load = start.elapsed().as_micros();

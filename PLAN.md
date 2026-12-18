@@ -1,283 +1,264 @@
-# Windowseat roadmap · A long, quiet ride
+# Windowseat roadmap · Journeys and animated landscapes
 
-Start the train, settle into a window seat and let the landscape unfold.
-A stand of cedars slips past. Beyond it, fishing boats sit almost still
-on the bay. The train slows beside a small platform, waits a while and
-rolls on into the rain.
+A cyclist follows the shore and stops above a small bay. The rider watches
+a boat slip behind a roof, then sees it again farther along its wake. Someone
+opening the same place as an animated landscape should see that boat at the
+same instant, even if they never start a journey.
 
-**The release test is a relaxing half hour without touching the controls.**
-The ride should reward someone watching closely and feel comfortable
-at the edge of their attention. Keep it endless, silent by default and
-free of prompts. Every milestone should improve the view or the sound
-from aboard the train.
+**The goal is a Rust API that lets a caller choose a place, a way to observe
+it and a time, then draw the result in one or more views.** A contributor
+should be able to add a way to travel without writing terrain generation,
+or animate a landscape without inventing a vehicle, a timetable or a station.
 
-**Next milestone · [A living landscape](WORLD.md)** starts with a headless
-replay harness and takes the Komorebi bay from first glimpse to last.
+Cycling and a fixed shoreline are proposed examples for testing the design.
+Keep the train as the default experience, endless and silent by default.
+Keep the current four worlds, their palettes and their saved moments usable.
+Start with the existing corridor coordinates and pixel renderer. Revisit
+free flight, arbitrary terrain meshes and runtime plugins when a concrete
+experience needs them.
 
-**Follow-on roadmap · [Make the ride hold up in motion](NEXT.md)** turns the
-remaining route, pacing and replay findings into release gates.
+Start work from [NEXT.md](NEXT.md). The [train checklist](RIDE.md),
+[landscape cases](WORLD.md) and [review log](REVIEW.md) retain the visual
+targets, commands and evidence behind this plan. The sketches below describe the design. The [implemented API](RENDERERS.md)
+uses Ride for the starting configuration, Experience for input history and
+Sampler for absolute-time queries. Cycling, lookout and shore are available
+in the native and browser viewers.
 
-## First delivery · One complete ride to the first stop
+## Where the engine is today
 
-Use generation 3, Komorebi, seed 1984, Window, clear weather and a
-09:00 start. Watch from launch through the first departure after arrival.
-Listen to nothing on this pass. Write down the first moment you want to
-look away and what drew your attention. Replay that moment in Carriage
-and Landscape to distinguish a window framing issue from a problem
-with the landscape itself.
+| Existing code | Reuse | Change to make |
+| --- | --- | --- |
+| [Ride](src/simulation.rs), [navigation](src/navigation.rs), [transport](src/transport.rs) | Train schedules, boarding offsets, route following, manual input and contact handling | Separate the observer's motion from the passage of world time and the selected camera. |
+| [World](src/world.rs), [geography](src/geography.rs), [placement](src/placement.rs) | Seeded chunks, sections, feature keys and support checks | Make route infrastructure optional throughout generation, placement and sampling. |
+| [Scene](src/scene.rs), [animation](src/animation.rs) | Sampling at an explicit pose, weather, light, located objects and attachments | Remove the requirement for three stations, rail cues and a travel mode in every snapshot. |
+| [Renderer](src/render.rs), [diagnostic map](src/diagnostic.rs) | Draw several outputs from the same sample | Replace the second mutable source of settings, the caller's Ride, with an explicit view request. |
+| [Browser](src/browser.rs), [native persistence](src/persistence.rs) | Small Wasm entry points, saves and replay commands | Carry the new experience and its parameters through each host without breaking old callers. |
 
-```sh
-cargo build --release --locked
-mkdir -p target/plan-review
-bin=target/release/windowseat
-"$bin" --no-save --generation 3 --seed 1984 --world komorebi --time 09:00 --weather clear --camera window
+Train, Walk, Drive and Sail already exist. Adding another Mode today touches
+navigation, geography, collision, composition and controls. A second issue
+shows up even with speed zero. Ride's still flag holds travel time and the
+clock at their starting values while Scene also reads elapsed seconds.
+An animated lookout needs an explicit location and a running world clock.
+
+## The proposed caller experience
+
+The following Rust sketches show the intended flow. They are design examples,
+not compilable code for today's crate.
+
+```rust
+let world = WorldSpec::legacy(Region::Komorebi, 1984)
+    .with_clock(9, 0).with_weather(Weather::Clear);
+let mut engine = Engine::new(world)?;
+let ride = Experience::train();
+let time = Seconds::new(410.741)?;
+let bay = engine.sample(&ride, time)?;
+let lookout = Experience::fixed(bay.observer.anchor());
+
+pixels.draw(&bay, &View::window(320, 180), &mut rgb)?;
+map.draw(&bay, &MapView::around_observer(), &mut diagnostic)?;
+
+let later = engine.sample(&lookout, time.plus(30.0)?)?;
+pixels.draw(&later, &View::landscape(480, 270), &mut rgb)?;
 ```
 
-For a quick comparison, capture the same water opening through the
-window and on the diagnostic map. Repeat at 480x270 for browser scale.
+The train anchor above is a useful parity test. For a public lookout preset,
+select a supported bank site with a clear view of water. Save its resolved
+coordinates. A cyclist uses the same sampling and drawing calls, supplying
+a cycling profile, a path start and any recorded controls.
 
-```sh
-"$bin" --no-save --generation 3 --seed 1984 --world komorebi --time 09:00 --weather clear --camera window --at 410.741 --resolution 320x180 --export target/plan-review/window.png
-"$bin" --no-save --generation 3 --seed 1984 --world komorebi --time 09:00 --weather clear --camera window --at 410.741 --resolution 320x180 --diagnostic --export target/plan-review/map.png
-```
-
-Deliver a timestamped baseline, one focused fix for the most distracting
-repeatable issue, a regression check and matching before/after clips.
-Replay the whole leg after the fix. If a clip looks better but the ride
-feels busier, keep the quieter version. Use the same process for the
-remaining milestones, in order.
-
-## 1. Make the window seat comfortable
-
-Start with one uninterrupted leg in Komorebi, from one platform to the
-next. Use Window view at normal speed with the HUD hidden and sound off.
-Get this ride right before changing Director or adding scenery elsewhere.
-
-- [ ] Record seed 1984 in Ghostty and the browser. Log the timestamps
-  where a passing object fills the window, a distant edge shimmers,
-  motion stutters or a landmark disappears before it can be recognized.
-  Keep a second recording with seed 1985 to check the fixes.
-- [ ] Steady the horizon and window frame. Watch near posts, roofs
-  and distant slopes together through acceleration, cruising and braking.
-  Fix visible jumps while preserving the different speeds of each layer.
-- [ ] Break up runs of close trees and poles that produce a flashing
-  rhythm. Leave enough uninterrupted space to follow a distant subject.
-  Check the same stretch in Carriage view.
-- [ ] Review the first minute from a fresh launch on both platforms.
-  Keep controls discoverable without leaving instructions over the view.
-
-### Diagnose the motion before changing the art
-
-| Symptom | First comparison | Where to investigate |
+| Contract | Owns | Rules |
 | --- | --- | --- |
-| The whole image hesitates | Replay exported frames at even intervals and compare with live playback | Native generation, encoding and writes in `src/terminal.rs`, or browser animation intervals and canvas drawing |
-| A sign slides against the platform | Track its base relative to the paving in side and cab views | Terrain rays, sprite projection and rounding in `src/projection.rs` |
-| The horizon ticks during smooth travel | Follow one distant ridge across a district boundary | Panorama travel and layer offsets in `src/landscape.rs` |
-| Close objects flash across the glass | Compare the map with Window and Carriage at the same instant | Object spacing in `src/world.rs`, then cropping and contrast in `src/views.rs` |
+| WorldSpec | Generator ID and generation, full seed, region, initial clock and weather policy | Validate once. Changing identity invalidates affected caches and route state. Camera and output size never enter generation. |
+| Experience | Fixed anchor or travel profile, initial state and ordered input history | Bind to a compatible world. Report unavailable routes or invalid starts before rendering. |
+| Engine | World queries, chunk caches and replay checkpoints | Sampling at an absolute time is repeatable in any call order. Cache contents affect cost only. |
+| Observer | Position, altitude, heading, velocity and support | Use meters, seconds and degrees. Preserve current x along the corridor, z across it and local height datum. Separate eye height from ground height. |
+| SceneSnapshot | Sample time, observer, district, conditions, light, stable objects, actor poses and optional infrastructure | Return an immutable sample valid across subsequent engine calls. Share heavy immutable data where useful. No host handles or output buffers. |
+| View | Lens, orientation, framing, optional interior and dimensions | Resolve camera capability and Director transitions before drawing. Both sides of a dissolve use the same sample. |
+| Output | Pixel or map renderer and caller-owned destination | Validate dimensions and buffer limits. Document RGB layout and lifetime. Keep PNG, terminal delivery and browser scaling outside sampling. |
 
-For each failure capture five seconds on either side. Check normal speed
-first, then step through frames. Separate intentional pixel steps from
-direction reversals or one-frame disappearances. During dwell, compare
-fixed anchors such as the sign base and roof corners while allowing rain,
-clouds and other trains to move.
+Use typed Rust data first. Introduce a trait where two implementations need
+different behavior. Give authors a small working example before committing
+to a public extension interface. Keep internal chunk layout, sprite tables
+and caches private.
 
-Add a focused test at the failing time. Compare a direct seek with
-continuous playback and a repeat after leaving and revisiting the area.
-Preserve the [renderer boundary](RENDERERS.md). A camera may change how
-an object is drawn. Object placement belongs to the shared world.
+## 1. Establish a compatibility baseline
 
-**Ready when** the whole leg plays smoothly at normal speed, the bay
-stays visible long enough to follow its shoreline, and the train comes
-to rest without the scenery creeping past the window.
+Record generation 3 before extracting code. Use seeds 1984 and 1985 in all
+four regions. Include a station approach, dwell and departure, a Director
+dissolve, a weather change and a quiet control. Add walking and driving cases
+alongside the existing helm input replay. Include one obstruction, one
+transfer back to rail and a save made midway through a turn.
 
-## 2. Give every route a rhythm
+For each case store the build revision, world identity, starting clock,
+weather, initial state, controls, sample times, view and output size.
+Compare observer and feature coordinates, actor IDs, animation poses,
+conditions and schedule events before comparing image bytes. Keep reference
+artifacts under target/plan-review and commit compact case definitions.
 
-Compose one memorable stretch per world. Let enclosed sections build
-toward an opening, hold the view, then leave a quiet stretch before
-the next point of interest.
+**Exit when** a fresh checkout can reproduce the baseline and a deliberately
+changed anchor is distinguished from a palette-only change. Record existing
+differences before making them release criteria.
 
-| World | Approach | View to linger on | Arrival |
-| --- | --- | --- | --- |
-| Komorebi | Cedar slopes and rice fields | A bright bay beyond tiled roofs | A timber shelter by the fishing village |
-| Alpine | A dark stand of firs | A glacial lake below the viaduct | A pitched roof at the meadow edge |
-| Nordlys | Low pines along the shore | A long fjord beneath the headland | Warm windows at the harbor |
-| Cyberpunk | Workshops and apartment blocks | A canal reflecting the skyline | The covered platform at Market Station |
+## 2. Extract sampling and presentation
 
-- [x] Map the views against journey time. Tune gaps in the foreground,
-  contrast at the horizon and the spacing of landmarks. Keep some
-  stretches almost empty so the eye can rest.
-- [ ] Give stations a gradual approach and departure. During the stop,
-  let small movements such as rain on paving carry the scene. Keep the
-  sign readable and the platform still.
-- [ ] Watch two consecutive legs per world on both seeds. Mark repeated
-  arrangements and blocked views. Vary placement where the scenery
-  starts to feel like a short loop.
+1. Add the new entry point alongside Scene::sample and Renderer::frame.
+   Adapt existing Ride values without rounding elapsed time, losing train
+   offsets or applying steering twice. Start with the bay example above.
+2. Make the engine own the matching World. Resolve the observer, load the
+   required neighborhood, sample conditions, place candidates, animate
+   actors and return a snapshot. Specify bounds large enough for all
+   supported views. If a view needs more coverage, request it explicitly.
+3. Move camera choice, framing and overlays into the presentation layer.
+   Keep the deterministic shot schedule available to a view planner.
+   Keep interactive camera fades local to the host. A map needs neither.
+4. Route existing frame calls through adapters. Update [the renderer
+   contract](RENDERERS.md) and add a Rust example rendering two views and
+   the diagnostic map without sampling again.
 
-### Scenes to inspect
+**Exit when** reversing draw order, changing resolution, evicting chunks or
+sampling a later instant leaves the first snapshot unchanged. Require byte
+parity for unchanged reference frames on the same build target. Investigate
+any differences before retiring a legacy path.
 
-Use the [water fixtures](tests/water_pins.json) as scouting points.
-Times are elapsed seconds. The widest sample was measured in Landscape.
-Locate the best Window view separately and record its start and end.
+## 3. Deliver a fixed animated view
 
-| World | Seed 1984 interval | Widest 1984 / 1985 | Question for the window seat |
-| --- | --- | --- | --- |
-| Komorebi | 401.878–425.513 | 410.741 / 415.791 | Can you follow the far shore between bridge supports? |
-| Alpine | 676.711–804.270 | 783.010 / 191.430 | Does the far ridge stay distinct from the lake throughout the long opening? |
-| Nordlys | 911.028–935.160 | 933.149 / 248.199 | Is there time to see the headland before the trees return? |
-| Cyberpunk | 2318.108–2341.602 | 2337.687 / 1619.709 | Does the canal become visible after the passing train clears? |
+Ship the smallest new experience first. Pin an observer above Komorebi's
+bay and keep the horizon and nearby foundations stationary. Let boats, wind,
+reflections, passing traffic, weather and daylight continue. Reuse an
+existing region so changes to time can be checked against a moving train.
 
-Inspect entry, center, widest sample and exit. In Cyberpunk, compare
-2329.855 with 2337.687. The railway follows the bank. Preserve the
-passing train and look for a clear view after it passes. Review Market
-Station separately at 539.5, 560 and 579 seconds. This canal scene
-falls outside the first half hour and needs its own playback check.
-
-**Ready when** each world has a recorded stretch where the main subject
-can be followed from the window for at least five consecutive seconds.
-Use this as a first design target. Allow thin poles to pass through the
-view. Track longer obstructions and review the surrounding minute for
-repetitive gaps. Confirm that edits leave station times and object
-positions unchanged, or isolate any placement change for replay review.
-
-## 3. Let light and weather change slowly
-
-- [ ] Watch a clear afternoon turn to dusk, then repeat in poor weather.
-  Smooth visible steps in sky color, distant haze and lit windows.
-- [ ] Verify the existing lamp pools against their fixtures. Keep sheltered paving
-  matte and break up reflections on exposed wet ground.
-- [ ] Review rain, snow and city lights in motion at native pixel sizes.
-  Reduce high-contrast flicker and check that distant silhouettes remain
-  legible through weather transitions.
-
-### Isolate weather from motion
-
-1. **Light only.** Hold elapsed time at 560 seconds in Komorebi. Vary
-   the starting clock through dusk with clear weather. Compare the sky,
-   the darkest roof and the gap between the lamps. Then replay a natural
-   dusk transition to catch sudden jumps between adjacent frames.
-2. **Wet surfaces.** Repeat with drizzle and rain. Check the same patch
-   beneath a lamp, beneath the shelter and beyond the platform. Inspect
-   `src/projection.rs` for surface shading and `src/atmosphere.rs` for
-   glass and falling rain. Keep the station sign readable through both.
-3. **Weather in motion.** Use the existing dusk sequence starting at
-   96 seconds and the drizzle and sleet sequences at 840 seconds.
-   Inspect snow against dark trees in Alpine and neon reflections in
-   Cyberpunk. Check both the start and end of precipitation.
-
-**Ready when** lamp highlights remain fixed to the paving as the camera
-moves, no isolated frame flashes during a transition, and a viewer can
-still follow the shoreline in poor weather. Check at 320×180 and 480×270.
-Leave small effects out if they only register during frame stepping.
-
-## 4. Make Director easy to leave running
-
-- [ ] Compare Director with the same uninterrupted Window ride. Review
-  gaps shorter than 45 seconds, where the scheduler limits filler shots. Record each switch
-  that interrupts a view, reverses motion abruptly or hides an arrival.
-- [ ] Give a shoreline or crossing time to pass before changing angles.
-  Hold a stable composition through the station stop. Skip a change
-  when the current shot already frames the scene well.
-- [ ] Check dissolves at dusk and in rain for brightness pulses and
-  double images. Keep manual views fixed until the viewer changes them.
-
-### Review the schedule in journey time
-
-- [x] Trace `src/director.rs` for two legs per seed. Record each actual
-  camera change, shot length, triggering landmark and time until arrival.
-  Flag short shots caused by overlapping landmarks. The 45-second
-  threshold in `filler` does not guarantee a minimum for every shot.
-- [x] Inspect the 49-second Driver lead into stations. If a new view
-  would last only a few seconds before that approach, try holding the
-  previous one. Preserve the cab view through dwell and compare the
-  first post-departure shot with the unmodified schedule.
-- [x] Sample the first Director cut from each route trace at blend start,
-  midpoint and end. For Komorebi seed 1984 the current cut starts at
-  115.354 seconds; 196 seconds is a steady-shot control. Check that the
-  two views sample the same train position and weather. Seek into the
-  middle, pause and resume. Repeat with a wet window and a bright skyline.
-
-**Ready when** the trace explains every switch, the featured views from
-milestone 2 survive the edit, and no camera change interrupts a stop.
-Check that seeking reproduces the same composition and that selecting
-a manual view during a blend immediately returns control to the viewer.
-
-## 5. Make optional sound comfortable for a full ride
-
-- [ ] Listen at low volume with headphones and speakers. Follow the
-  wheel rhythm through braking, dwell and departure. Listen for clicks,
-  conspicuous loops and abrupt changes in volume.
-- [ ] Let rain and distant station sounds emerge as the train slows.
-  Keep occasional cues soft enough that they never demand attention.
-- [ ] Repeat the ride muted. Every arrival and change of pace should
-  still be clear from the movement outside.
-
-### Native listening session
-
-Use the [offline sample instructions](CONTRIBUTING.md#native-sound)
-before testing on hardware. Start the live comparison at 539.5 seconds
-in Komorebi with seed 1984, a 14:30 start and `--ambience`. Play clear
-and drizzle at identical volume through departure.
-
-| Moment | Listen for | Regression check |
+| Operation | Observer | World and animation |
 | --- | --- | --- |
-| Approach | Wheel pulse slows with travel while rain remains steady | Compare the same interval at 15, 30 and 60 control updates per second |
-| Dwell | Wheel layer settles to silence and each station cue sounds once | Cross a cue in one long update and several short ones |
-| Departure | Rolling sound returns gradually without a gain jump | Compare small and large audio blocks in `src/audio.rs` |
-| Interruption | No click or delayed cue after pause, mute or seek | Seek across the stop and verify pending cues are cleared |
+| Play at a lookout | Anchor and heading stay fixed | Advance from absolute elapsed time. |
+| Stop a journey at a station | Follow the schedule through dwell | Keep the local scene alive through departure. |
+| Pause | Hold the current pose | Repeat the same sample until resume. |
+| Seek or change playback rate | Resolve at the requested time | Sample that same instant independent of frame rate. |
+| Legacy --still | Preserve existing Ride behavior | Pin current behavior in a fixture before refactoring. |
 
-**Ready when** the complete low-volume ride has no recurring intrusive
-sound, duplicate cue or audible dropout. Record device, buffer size,
-underruns and measured latency against the existing 100 ms goal.
-Keep browser playback silent for this milestone. Offline comparisons
-cover synthesis, while listening on hardware covers actual delivery.
+For a shared instant compare the same world actors from a fixed observer and
+a passing traveler with no interactions. Match by key within overlapping
+coverage. Allow different occlusion and framing. Keep review-only camera
+and animation freezes available independently.
 
-## How to judge the result
+**Exit when** a headless example exports a moving scene at a fixed point,
+a direct seek reproduces its middle frame, and pausing freezes all motion.
+Verify that a fresh process can reopen the exact anchor and clock.
 
-Watch at normal speed before inspecting individual frames. For each
-world, run 30 minutes unattended in Window and Director across Ghostty
-and the browser. Rotate seeds 1984 and 1985, then try a fresh seed to
-catch improvements that depend on a particular route.
+## 4. Separate travel rules and prove them with cycling
 
-Record the device, view, seed and timestamps of distractions in
-[REVIEW.md](REVIEW.md). Include sustained frame pacing and the
-[open hardware and listening checks](REVIEW.md#remaining-review).
-Ask viewers which scene stayed with them and when they felt the urge
-to change the camera. Revisit recurring distractions first.
+Define a travel profile for route requirements, speed and acceleration,
+clearance, contact response, accepted controls, view choices and optional
+sound cues. Give it read-only access to supported surfaces and nearby
+obstacles. Keep advancing state and resolving actor reactions in one place.
+Use the train schedule for rail and share course following among path,
+road and channel profiles where their rules agree.
 
-Use the [contribution checks](CONTRIBUTING.md) to protect replay,
-station timing, saves and browser controls. Keep generation changes
-separate from visual tuning. Store captures under `target/plan-review/`.
+- Resolve a start or transfer against the destination surface. Keep
+  world time continuous. Return a specific error and preserve the original
+  state if no valid entry exists. Keep boarding offsets local to rail.
+- Record inputs in journey time with a stable order for equal timestamps.
+  Reconstruct manual motion from initial state or a matching checkpoint.
+  Invalidate later checkpoints when editing the past. Bound the in-memory
+  cache and retain enough replay data to seek correctly.
+- Implement a bicycle on the existing shore path. Give it a rider's eye
+  height, coasting, braking and a safe stop before an obstacle. Check a
+  bend, manual turn, return to following and transfer to walking. Keep
+  optional camera sway out of the physical pose.
+- Resolve view choices from capabilities. Offer a forward view and a
+  landscape view on the bicycle. Reject a requested carriage interior
+  through the new API. Preserve existing shortcut behavior in legacy hosts.
 
-### Verification and release
+**Exit when** adding cycling requires its profile, registration, presentation
+assets if needed and tests. No bicycle branches belong in terrain generation,
+the shared sample loop or either renderer. Replay the same controls at 30
+and 60 Hz and compare common timestamps, including the first contact.
 
-- [ ] For each visual change run `python3 tests/review_sequences.py --output target/plan-review`
-  against a fresh release build. Inspect the contact sheets and replay
-  flagged pairs using the commands in `metrics.json`. Explain changes
-  such as a passing train before treating a large pixel difference as a bug.
-- [x] Run `cargo test --locked` and `bash tests/release.sh`. Compare
-  generation 3 timelines for both seeds in all four worlds. Confirm the
-  five manual views and Director still work after resume and direct seek.
-- [x] Run `./scripts/build-wasm.sh` and `node tests/viewer.mjs` with
-  Node 22. Check a fresh page, a shared seed and fullscreen playback.
-  The viewer exposes seed, world and camera. Use native exports for
-  exact clock and weather comparisons.
-- [ ] Complete the unattended runs below on physical displays. Log
-  frame intervals at the median and 95th percentile, the longest stall
-  and any visible hitch. Compare the same device before and after.
-  Investigate repeated stalls even if the average frame rate is steady.
+## 5. Generate a landscape without a railway
 
-| 30 minutes per world in each row | Komorebi | Alpine | Nordlys | Cyberpunk |
-| --- | --- | --- | --- | --- |
-| Ghostty · Window · muted | 1984 | 1985 | 1984 | 1985 |
-| Browser · Window · muted | 1984 | 1985 | 1984 | 1985 |
-| Ghostty · Director · ambience on | 1985 | 1984 | 1985 | 1984 |
-| Browser · Director · muted | 1985 | 1984 | 1985 | 1984 |
+Build a second shoreline preset with water, a footpath, vegetation and boats.
+Start from the existing section and chunk queries. Split natural features
+from route construction before placing objects. A landscape declares which
+routes, structures, services and animated populations it provides.
 
-The full matrix takes eight hours of playback. Reserve it for release.
-For a focused change, run the affected scene and one untouched control.
-For the fresh-seed check, log the seed before watching so any surprise
-can be replayed. Record skipped checks explicitly. Keep unresolved
-repeated distractions open with a timestamp and reproduction steps.
+1. Make terrain support, water extent, paths and clearances queryable by
+   location. Remove implicit track and platform reservations for this preset.
+   Keep legacy region generation and random streams stable.
+2. Group stations, poles, platforms, trains and timetable events under
+   optional rail data. Remove assumptions about a nearest station from
+   lighting, shelters, placement, map labels, audio and shot planning.
+3. Give each generated feature a stable identity derived from generator,
+   seed, spatial owner and local key. Reuse legacy keys for existing content.
+   Define chunk ownership and overlap so trees, banks and wakes crossing a
+   boundary appear once regardless of load direction.
+4. Test fixed observation and cycling in the same new landscape. Disable
+   train selection for it. A direct rail request must explain which route
+   is missing. Hide ETA, platform cues and rail sound when absent.
 
-Walking, driving, sailing, sharing and new worlds are outside this
-roadmap. Existing controls remain available.
+**Exit when** the new preset can be sampled with no station lookup and no
+invisible rail clearance strip. Show the same shore from two positions
+on both sides of a chunk edge. Verify that old seeds are unchanged.
+
+## 6. Make animated features reusable
+
+Use a boat and its wake to define the authoring workflow. Placement chooses
+a valid water anchor. An animation function consumes the feature key,
+local environment and time to produce a pose and attachment points. The
+renderer controls artwork, clipping, reflection and shading. Add wind-driven
+reeds as a second example that needs no actor navigation.
+
+Keep local phase independent of iteration order. Evaluate periodic motion
+directly at the sample time. For interactions that depend on history,
+replay events from a deterministic checkpoint. Define lifetimes and bounds
+for wakes and transient effects so a seek cannot leave stale particles.
+Expose keys, support, velocities and attachment points in diagnostic output.
+
+**Exit when** a boat passes behind a roof and reappears with a continuous
+wake. Check continuity across eviction, camera switches and seeks. Adding
+reeds must leave the boat's path and phase unchanged. Demonstrate both
+effects in a fixed view and a moving view.
+
+## 7. Expose the API to native and browser callers
+
+- Publish a small Rust example for each experience. Document defaults,
+  units, errors, supported combinations and ownership. Exercise examples
+  as part of the build. Keep the existing convenience wrappers during migration.
+- Introduce a versioned experience description shared by exports, bookmarks
+  and replay tools. Store world identity, time policy, profile or anchor,
+  initial state, controls and view. Distinguish a resumable state from a
+  complete replay. Version the data schema separately from world generation.
+- Preserve existing save migration and strict generation checks for shared
+  moments. Test old saves and commands, unknown IDs, future versions,
+  invalid numbers and unsupported views. Fail before overwriting a save.
+- Extend native selection, help, status, PNG and map export. Display only
+  relevant controls and audio. Keep playback silent until explicitly enabled.
+- Add a versioned Wasm configuration entry point alongside windowseat_frame.
+  Preserve existing numeric IDs and links. Carry full seeds without JavaScript
+  number rounding. Report invalid configurations explicitly. Test buffer
+  lifetime, repeated creation and disposal, and independent engine instances.
+
+**Exit when** a saved lookout and a recorded bicycle trip open at matching
+world coordinates, clock and actor poses in native and browser builds.
+Compare shared control points first and document any pixel differences.
+The old viewer must still render its original links.
+
+## 8. Verify motion, performance and authoring cost
+
+Run the [review queue](NEXT.md) throughout development. Keep the full
+[train release matrix](RIDE.md#verification-and-release). Add a half-hour
+lookout and bicycle run on each host, covering a weather transition, a
+long stationary period and sustained chunk turnover. Measure sampling,
+drawing and delivery separately. Record hardware, resolution, refresh rate,
+p50, p95, worst interval, memory after warm-up and cache occupancy. Target
+p95 within 1.1 frame periods at native 30 Hz and browser 60 Hz. Investigate
+stalls over two periods with the corresponding replay.
+
+Publish two contributor walkthroughs in [CONTRIBUTING.md](CONTRIBUTING.md).
+One adds a travel profile on an existing route. The other adds an animated
+feature to a world with no rail. List every file changed and include a
+failing fixture, a visual control and a working example in each walkthrough.
+
+**Release when** both walkthroughs work from a clean checkout, the original
+train experience passes its regression checks, and the new examples pass
+seek, resume, playback and physical display review. Record measured results,
+unresolved distractions and skipped checks in [REVIEW.md](REVIEW.md).
+Keep incomplete work visible in [NEXT.md](NEXT.md).

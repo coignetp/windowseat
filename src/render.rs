@@ -52,18 +52,16 @@ impl LiveView {
             .map(|start| now.duration_since(start).as_secs_f64());
         if let Some(t) = age.filter(|&t| t < 0.55) {
             if let Some(camera) = self.previous {
-                let mut outgoing = ride.clone();
-                outgoing.camera = camera;
-                self.renderer.compose(&outgoing, &scene);
+                self.renderer.compose(camera, &scene);
                 self.source.clone_from(&self.renderer.canvas.pixels);
             }
-            self.renderer.compose(ride, &scene);
+            self.renderer.compose(ride.camera, &scene);
             self.renderer
                 .canvas
                 .dissolve_from(&self.source, smooth(t / 0.55) as f32);
         } else {
             self.start = None;
-            self.renderer.compose(ride, &scene);
+            self.renderer.compose(ride.camera, &scene);
         }
         self.renderer
             .canvas
@@ -98,6 +96,19 @@ impl Layers {
 
 pub use crate::projection::View;
 
+pub(crate) fn validate_size(width: u32, height: u32) -> Result<(), &'static str> {
+    if width == 0
+        || height == 0
+        || width > 8192
+        || height > 8192
+        || u64::from(width) * u64::from(height) > 16_777_216
+    {
+        Err("Invalid frame dimensions")
+    } else {
+        Ok(())
+    }
+}
+
 pub struct Renderer {
     pub layers: Layers,
     outgoing: Vec<crate::pixels::Color>,
@@ -108,6 +119,13 @@ pub struct Renderer {
     cache: bool,
 }
 
+impl Default for Renderer {
+    /// A snapshot-only caller needs no simulation settings.
+    fn default() -> Self {
+        Self::new(&Ride::default(), true)
+    }
+}
+
 impl Renderer {
     pub fn new(ride: &Ride, cache: bool) -> Self {
         Self {
@@ -115,7 +133,7 @@ impl Renderer {
             outgoing: Vec::new(),
             base: Canvas::new(),
             canvas: Canvas::new(),
-            world: World::new(ride.seed, ride.region),
+            world: World::for_ride(ride),
             cached_sky: None,
             cache,
         }
@@ -136,7 +154,7 @@ impl Renderer {
         height: u32,
         rgb: &mut Vec<u8>,
     ) {
-        self.compose(ride, scene);
+        self.compose(ride.camera, scene);
         self.canvas.scale_into(width, height, rgb);
     }
 
@@ -151,33 +169,52 @@ impl Renderer {
     }
 
     fn sample(&mut self, ride: &Ride) -> Scene {
-        if ride.seed != self.world.seed || ride.region != self.world.region {
-            self.world = World::new(ride.seed, ride.region);
+        if !self.world.matches(ride) {
+            self.world = World::for_ride(ride);
             self.cached_sky = None;
         }
 
         Scene::sample(&mut self.world, ride)
     }
 
-    fn compose(&mut self, ride: &Ride, scene: &Scene) {
-        let (camera, transition) = if ride.camera == Camera::Director {
+    /// Draw packed RGB8 pixels using only a snapshot and presentation settings.
+    /// On invalid input the destination is unchanged.
+    pub fn draw(
+        &mut self,
+        scene: &Scene,
+        camera: Camera,
+        width: u32,
+        height: u32,
+        rgb: &mut Vec<u8>,
+    ) -> Result<(), &'static str> {
+        if camera == Camera::Carriage && scene.mode != Mode::Train {
+            return Err("Carriage view requires a train");
+        }
+        crate::render::validate_size(width, height)?;
+        self.compose(camera, scene);
+        self.canvas.scale_into(width, height, rgb);
+        Ok(())
+    }
+
+    fn compose(&mut self, requested: Camera, scene: &Scene) {
+        let (camera, transition) = if requested == Camera::Director {
             scene.director
         } else {
-            (ride.camera, None)
+            (requested, None)
         };
         if let Some((previous, _)) = transition {
-            self.draw(scene, previous);
+            self.draw_camera(scene, previous);
             self.canvas.checkpoint("outgoing");
             self.outgoing.clone_from(&self.canvas.pixels);
         }
-        self.draw(scene, camera);
+        self.draw_camera(scene, camera);
         self.canvas.checkpoint("framing");
         if let Some((_, progress)) = transition {
             self.canvas.dissolve_from(&self.outgoing, progress);
         }
     }
 
-    fn draw(&mut self, scene: &Scene, camera: Camera) {
+    fn draw_camera(&mut self, scene: &Scene, camera: Camera) {
         let weather = scene.weather;
         let seconds = scene.seconds;
         let x = scene.pose.point.x;

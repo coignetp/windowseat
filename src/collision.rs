@@ -61,9 +61,9 @@ impl Contact {
             && self.at >= navigation.at
             && self.point.x.abs() < 5.0e13
             && self.point.z.abs() < 5.0e13
-            && navigation
-                .course
-                .is_some_and(|course| course.throttle > 0.0)
+            && navigation.course.is_some_and(|course| {
+                course.throttle > 0.0 || course.start_throttle.unwrap_or_default() > 0.
+            })
     }
 }
 
@@ -142,16 +142,19 @@ impl Traffic {
     }
 
     pub fn update(&mut self, ride: &mut Ride) {
-        if ride.mode == Mode::Train || ride.still {
+        if !ride.mode.steerable() || ride.still {
             return;
         }
-        if self.world.seed != ride.seed || self.world.region != ride.region {
+        if !self.world.matches(ride) {
             *self = Self::new(ride.seed, ride.region);
+            self.world = World::for_ride(ride);
         }
         // Sequential playback normally handles at most one transition here. Keep direct seeks bounded.
         for _ in 0..YIELD_LIMIT {
             let Some(nav) = ride.navigation else { return };
-            let Some(course) = nav.course.filter(|course| course.throttle > 0.0) else {
+            let Some(course) = nav.course.filter(|course| {
+                course.throttle > 0.0 || course.start_throttle.unwrap_or_default() > 0.
+            }) else {
                 return;
             };
             if self.course != Some((ride.mode, nav)) {
@@ -201,6 +204,7 @@ impl Traffic {
                     heading,
                     start_heading: heading,
                     throttle: course.throttle,
+                    start_throttle: None,
                     ease_in: true,
                 }),
             });
@@ -285,11 +289,7 @@ fn footprint(feature: &Feature, mode: Mode) -> Option<(Point, Obstacle)> {
         (_, FeatureKind::Car) => (2.35, 0.90, Obstacle::Car),
         (_, FeatureKind::Person) => (0.36, 0.36, Obstacle::Pedestrian),
     };
-    let (reach_x, reach_z) = match mode {
-        Mode::Train | Mode::Walk => (0.27, 0.27),
-        Mode::Drive => (1.45, 0.77),
-        Mode::Sail => (1.5, 0.75),
-    };
+    let (reach_x, reach_z) = mode.profile().clearance;
     Some((
         Point {
             x: x + reach_x,

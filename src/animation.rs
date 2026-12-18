@@ -48,6 +48,21 @@ impl AnimationContext {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlantPose {
+    pub reeds: bool,
+    pub bend: f64,
+}
+
+pub fn plant(context: &AnimationContext, shore: f64) -> PlantPose {
+    let gust = breeze(context.seconds, context.anchor.x);
+    let local = (context.seconds * 1.7 + f64::from(unit(context.object_id)) * 6.0).sin();
+    PlantPose {
+        reeds: (shore - context.anchor.z).abs() < 5.0,
+        bend: (gust + local * 0.35) * (1.2 + f64::from(context.weather.wind)),
+    }
+}
+
 /// Ease into and out of a window with zero slope at each edge.
 fn eased_window(time: f64, start: f64, end: f64, ramp: f64) -> f64 {
     smooth((time - start) / ramp) * smooth((end - time) / ramp)

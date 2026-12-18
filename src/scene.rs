@@ -19,7 +19,7 @@ pub const BRIDGE_RAIL_HEIGHT: f64 = crate::world::BRIDGE_RAIL_HEIGHT;
 pub struct District {
     pub region: Region,
     pub map: Geography,
-    pub stops: [f64; 3],
+    pub stops: Vec<f64>,
     pub lamps: Vec<Point>,
     pub shelters: Vec<Point>,
     pub landmarks: [Landmark; 6],
@@ -66,7 +66,7 @@ impl District {
         let Point { x, z } = point;
         let section = self.map.section(x);
         z < section.shore - 2.0
-            && z.abs() >= 3.0
+            && (self.stops.is_empty() || z.abs() >= 3.0)
             && (z - section.road).abs() >= 6.0
             && (z - section.inland).abs() >= 5.0
             && (z - section.path).abs() >= 2.0
@@ -106,7 +106,11 @@ impl District {
         let shoreline_edge = smooth((section.shore - point.z) / 30.0);
         // Leave the cab a broad shoulder before the new bank rises to full
         // height. The narrow old fade put the terrain wall beside the driver.
-        let track_clearance = smooth((point.z.abs() - 18.0) / 42.0);
+        let track_clearance = if self.stops.is_empty() {
+            1.0
+        } else {
+            smooth((point.z.abs() - 18.0) / 42.0)
+        };
         let station_clearance = if (2.8..=14.0).contains(&point.z) {
             smooth((self.station_distance(point.x) - 66.0) / 22.0)
         } else {
@@ -173,7 +177,7 @@ pub enum Object {
     Planter(u64),
     BicycleRack(u64),
     Lamp,
-    Verge(u64),
+    Verge(u64, animation::PlantPose),
     Buoy(bool),
     Ferry(i32, u64),
     BridgePost {
@@ -194,6 +198,14 @@ pub struct Placed {
     pub object: Object,
 }
 
+/// World-space observer data shared by cameras and diagnostic consumers.
+#[derive(Clone, Copy, Debug)]
+pub struct Observer {
+    pub pose: Pose,
+    pub ground_meters: f64,
+    pub eye_height_meters: f64,
+}
+
 pub struct Scene {
     pub seed: u64,
     pub seconds: f64,
@@ -202,7 +214,7 @@ pub struct Scene {
     pub weather: Conditions,
     pub light: Light,
     pub district: District,
-    pub stations: [Station; 3],
+    pub stations: Vec<Station>,
     pub objects: Vec<Placed>,
     pub origin: f64,
     pub passing_train: Option<f64>,
@@ -211,23 +223,38 @@ pub struct Scene {
 }
 
 impl Scene {
+    pub fn observer(&self) -> Observer {
+        let point = self.pose.point;
+        Observer {
+            pose: self.pose,
+            ground_meters: self
+                .district
+                .elevation(point, self.district.map.section(point.x))
+                .meters,
+            eye_height_meters: self.mode.profile().eye_height,
+        }
+    }
+
     pub fn sample(world: &mut World, ride: &Ride) -> Self {
         Self::sample_at_pose(world, ride, ride.pose())
     }
 
     /// Keep the camera and animation clocks independent for isolated review.
     pub fn sample_at_pose(world: &mut World, ride: &Ride, pose: Pose) -> Self {
+        if !world.matches(ride) {
+            *world = World::for_ride(ride);
+        }
         world.load(pose.point.x);
         let weather = weather::conditions(ride);
         let light = atmosphere::light(ride, weather);
         let seconds = ride.elapsed;
         let yielding = &ride.yielding;
         let map = world.geography();
-        let stations = transport::around(world.seed, world.region, pose.point.x);
+        let stations = world.stations(pose.point.x);
         let district = District {
             region: world.region,
             map,
-            stops: std::array::from_fn(|i| stations[i].x),
+            stops: stations.iter().map(|s| s.x).collect(),
             lamps: stations
                 .iter()
                 .flat_map(|station| [-33.0, 44.0].map(|offset| Point {
@@ -355,11 +382,15 @@ impl Scene {
                     ) > 5.0)
                     .then_some(Object::BicycleRack(id)),
                 SceneryKind::Lamp => Some(Object::Lamp),
-                SceneryKind::Verge(id) => {
-                    (district.verge_site(scenery.point)
-                        && district.land_support(scenery.point, 0.5, 0.4))
-                    .then_some(Object::Verge(id))
-                }
+                SceneryKind::Verge(id) => (district.verge_site(scenery.point)
+                    && district.land_support(scenery.point, 0.5, 0.4))
+                .then_some(Object::Verge(
+                    id,
+                    animation::plant(
+                        &animation_at(id, scenery.point),
+                        map.section(scenery.point.x).shore,
+                    ),
+                )),
                 SceneryKind::Buoy(red) => Some(Object::Buoy(red)),
                 SceneryKind::BridgePost { next, top } => {
                     Some(Object::BridgePost { next, top })
@@ -396,7 +427,7 @@ impl Scene {
                 place(scenery.point, object);
             }
         }
-        let origin = transport::journey(world.seed, world.region, 0.0).x;
+        let origin = ride.start_x();
         if world.region == Region::Komorebi && (pose.point.x - origin).abs() < 3100.0 {
             // The two opening boats follow the channel in world space.
             for (offset, fraction, direction, key) in [
@@ -430,12 +461,12 @@ impl Scene {
         let candidates: Vec<_> = objects
             .iter()
             .filter_map(|placed| match placed.object {
-                Object::Verge(id) | Object::Planter(id) | Object::BicycleRack(id) => {
+                Object::Verge(id, _) | Object::Planter(id) | Object::BicycleRack(id) => {
                     Some(PlacementCandidate {
                         id,
                         point: placed.point,
                         group: PlacementGroup::Verge,
-                        clearance: if matches!(placed.object, Object::Verge(_)) {
+                        clearance: if matches!(placed.object, Object::Verge(..)) {
                             3.6
                         } else {
                             6.0
@@ -450,7 +481,7 @@ impl Scene {
             .into_iter()
             .collect();
         objects.retain(|placed| match placed.object {
-            Object::Verge(id) | Object::Planter(id) | Object::BicycleRack(id) => {
+            Object::Verge(id, _) | Object::Planter(id) | Object::BicycleRack(id) => {
                 accepted.contains(&(PlacementGroup::Verge, id))
             }
             _ => true,
@@ -486,7 +517,7 @@ mod tests {
         let district = District {
             region: world.region,
             map,
-            stops: [0.0; 3],
+            stops: vec![0.0; 3],
             lamps: Vec::new(),
             shelters: Vec::new(),
             landmarks: world.landmarks(x),
@@ -505,7 +536,7 @@ mod tests {
             let district = District {
                 region,
                 map,
-                stops: [0.0; 3],
+                stops: vec![0.0; 3],
                 lamps: Vec::new(),
                 shelters: Vec::new(),
                 landmarks: world.landmarks(x),
@@ -681,11 +712,33 @@ mod tests {
     fn station_light_pools_follow_the_lamps_and_leave_gaps_between_them() {
         let mut world = World::new(1984, Region::Komorebi);
         let scene = Scene::sample(&mut world, &Ride::default());
-        for stop in scene.district.stops {
-            assert!(scene.district.lamp_pool(Point { x: stop - 33.0, z: 11.2 }) > 0.99);
-            assert!(scene.district.lamp_pool(Point { x: stop + 44.0, z: 11.2 }) > 0.99);
-            assert_eq!(scene.district.lamp_pool(Point { x: stop + 5.5, z: 11.2 }), 0.0);
-            assert_eq!(scene.district.lamp_pool(Point { x: stop + 100.0, z: 11.2 }), 0.0);
+        for &stop in &scene.district.stops {
+            assert!(
+                scene.district.lamp_pool(Point {
+                    x: stop - 33.0,
+                    z: 11.2
+                }) > 0.99
+            );
+            assert!(
+                scene.district.lamp_pool(Point {
+                    x: stop + 44.0,
+                    z: 11.2
+                }) > 0.99
+            );
+            assert_eq!(
+                scene.district.lamp_pool(Point {
+                    x: stop + 5.5,
+                    z: 11.2
+                }),
+                0.0
+            );
+            assert_eq!(
+                scene.district.lamp_pool(Point {
+                    x: stop + 100.0,
+                    z: 11.2
+                }),
+                0.0
+            );
         }
     }
 

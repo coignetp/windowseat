@@ -1,6 +1,6 @@
 # A living landscape
 
-**Milestone for [A long, quiet ride](PLAN.md).** From the window,
+**Landscape review for [A long, quiet ride](RIDE.md).** From the window,
 you glimpse the bay between cedars, follow a boat behind a roof and see it
 again farther along the same wake. The near bank moves quickly. The far
 shore barely shifts. At the platform the train settles completely while

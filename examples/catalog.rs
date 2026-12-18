@@ -1,5 +1,5 @@
 use serde_json::{json, Value};
-use windowseat::presets::{Camera, Region};
+use windowseat::presets::{Camera, Landscape, Mode, Region};
 
 fn entries(mut presets: Vec<(u32, &'static str, String)>) -> Vec<Value> {
     presets.sort_by_key(|entry| entry.0);
@@ -23,8 +23,16 @@ fn main() {
         .iter()
         .map(|x| (x.id(), x.label(), x.to_string()))
         .collect();
+    let modes = Mode::ALL
+        .iter()
+        .map(|x| (x.id(), x.label(), x.to_string()))
+        .collect();
+    let landscapes = Landscape::ALL
+        .iter()
+        .map(|x| (x.id(), x.label(), x.to_string()))
+        .collect();
     println!(
         "{}",
-        json!({"region":entries(regions),"camera":entries(cameras)})
+        json!({"mode":entries(modes),"landscape":entries(landscapes),"region":entries(regions),"camera":entries(cameras)})
     );
 }

@@ -76,9 +76,9 @@ impl Controls {
 fn mode_id(mode: Mode) -> u32 {
     match mode {
         Mode::Train => 0,
-        Mode::Drive => 1,
+        Mode::Drive | Mode::Cycle => 1,
         Mode::Sail => 2,
-        Mode::Walk => 3,
+        Mode::Walk | Mode::Lookout => 3,
     }
 }
 

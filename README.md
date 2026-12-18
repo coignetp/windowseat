@@ -27,6 +27,20 @@ Choose a world, weather, camera, or seed with command-line options:
 
 Run `windowseat --help` for the complete option list. Each new trip gets a seed; press **Tab** to view it. Use `--seed N` to replay a trip and `--resume` to continue the saved one.
 
+## Cycle or watch a landscape
+
+```sh
+./target/release/windowseat cycle --landscape shore --seed 1984 --time 09:00
+./target/release/windowseat lookout --landscape shore --seed 1984 --time 09:00
+./target/release/windowseat lookout --start 0,107 --heading 48 --seed 1984 --at 30 --export bay.png
+```
+
+The default corridor contains a railway. The shore has paths, roads and a
+channel with no rail service. Choosing the shore alone starts at a lookout.
+A lookout holds its position while daylight, weather, boats and plants
+continue moving. Space freezes the entire scene. The older `--still` option
+also holds the local clock while ambient animation continues.
+
 ## Controls
 
 | Key | Action |
@@ -37,6 +51,7 @@ Run `windowseat --help` for the complete option list. Each new trip gets a seed;
 | Left / Right | Seek 30 seconds backward or forward |
 | Up / Down | Adjust playback speed |
 | T / W / D / A | Travel by train, walking, driving or sailing |
+| C / O | Cycle the path or hold the current position as a lookout |
 | J / L | Steer while exploring |
 | I / K | Increase or decrease exploration throttle |
 | R | Turn around while exploring |
@@ -50,7 +65,7 @@ During exploration, **1–5** choose a direction and height; **6** restores that
 
 ## Run in a browser
 
-The browser viewer runs the same Rust renderer as the terminal application. It renders a 480×270 image and lets you change the world, camera and seed. Choose Window, Carriage, Driver, Exterior, Landscape or Director. Select Cyberpunk directly or press **G** to cycle worlds.
+The browser viewer runs the same Rust renderer as the terminal application. It renders a 480×270 image. Choose a world, landscape, travel mode, camera and unsigned 64-bit seed. Share copies a link to the current preset and time. Choose Window, Carriage, Driver, Exterior, Landscape or Director. Select Cyberpunk directly or press **G** to cycle worlds.
 
 Install the WebAssembly target once, then build the viewer:
 
@@ -68,6 +83,9 @@ python3 -m http.server 8000
 
 Visit <http://localhost:8000/windowseat.html>. Browsers restrict loading WebAssembly from a `file://` URL, so use a local server as above.
 
+Use **Replay** to open an experience JSON file locally. Reload the page to
+return to presets. Camera shortcuts remain available during replay.
+
 ## Save, share and export
 
 Windowseat saves the active ride on exit and when bookmarking. State is stored under `$XDG_STATE_HOME/windowseat/` or `~/.local/state/windowseat/`. Pass `--state FILE` to use another history, or `--no-save` to disable saving.
@@ -81,6 +99,19 @@ Windowseat saves the active ride on exit and when bookmarking. State is stored u
 
 PNG exports are headless and deterministic for a given seed, world, time and resolution. Use `--resolution 640x360` or another size between `32x18` and `3840x2160`.
 `--diagnostic` exports the same sampled scene as a route map showing channels, routes, landmarks and object anchors.
+
+## Sample the engine from Rust
+
+```sh
+cargo run --release --locked --example journeys
+./target/release/windowseat --experience target/journeys/cycle.json --at 5 --no-save
+```
+
+[The example](examples/journeys.rs) writes three recordings, two views per
+scene and their maps to `target/journeys/`. Open the same JSON in the browser
+or pass `--export frame.png` to the native command. A recording carries
+ordered inputs. A bookmark or `--share` saves one resumable state.
+[The rendering guide](RENDERERS.md) documents the Rust and Wasm APIs.
 
 ## Worlds
 
@@ -101,7 +132,7 @@ Weather IDs, climate eligibility, transition duration, precipitation, visibility
 
 ## Development
 
-Run the Rust checks with `cargo test --locked`. `tests/release.sh` builds and installs the CLI in a temporary directory, runs the terminal interaction checks, and simulates a journey. See the [roadmap](PLAN.md) for planned improvements to the scenery, camera work and sound of the train ride.
+Run the Rust checks with `cargo test --locked`. `tests/release.sh` builds and installs the CLI in a temporary directory, runs the terminal interaction checks, and simulates a journey. See the [roadmap](PLAN.md) for the engine design and the [implementation queue](NEXT.md) for outstanding work.
 
 The renderer uses authored pixel-art sprites over seeded world coordinates. A shared scene feeds each camera, so rolling shore hills, occasional arched water bridges, roads, platforms, traffic and animation stay aligned as the view changes. The browser build exposes the renderer through a small WebAssembly interface; terminal input, audio and persistence remain part of the native application. See [RENDERERS.md](RENDERERS.md) for the scene boundary and diagnostic renderer.
 

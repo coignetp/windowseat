@@ -22,6 +22,18 @@ impl Default for DiagnosticRenderer {
 }
 
 impl DiagnosticRenderer {
+    pub fn draw(
+        &mut self,
+        scene: &Scene,
+        width: u32,
+        height: u32,
+        rgb: &mut Vec<u8>,
+    ) -> Result<(), &'static str> {
+        crate::render::validate_size(width, height)?;
+        self.frame(scene, width, height, rgb);
+        Ok(())
+    }
+
     pub fn frame(&mut self, scene: &Scene, width: u32, height: u32, rgb: &mut Vec<u8>) {
         let canvas = &mut self.canvas;
         canvas.pixels.fill(color(0x15252c));
@@ -39,7 +51,9 @@ impl DiagnosticRenderer {
             for y in near.min(far)..=near.max(far) {
                 canvas.dot(screen_x, y, color(0x174f68));
             }
-            canvas.dot(screen_x, point(screen_x, 0.0).1, color(0xf4d16b));
+            if !scene.stations.is_empty() {
+                canvas.dot(screen_x, point(screen_x, 0.0).1, color(0xf4d16b));
+            }
             canvas.dot(
                 point(screen_x, section.road).0,
                 point(screen_x, section.road).1,
@@ -94,7 +108,7 @@ impl DiagnosticRenderer {
                 Object::Planter(_) => color(0x87bb76),
                 Object::BicycleRack(_) => color(0xc3c4cb),
                 Object::Lamp => color(0xffffaa),
-                Object::Verge(_) => color(0x9aca77),
+                Object::Verge(..) => color(0x9aca77),
                 Object::Buoy(_) => color(0x70d7e8),
                 Object::Ferry(_, _) | Object::WaterBridge { .. } => color(0xf2f2ed),
                 Object::BridgePost { .. } => color(0xe3c889),

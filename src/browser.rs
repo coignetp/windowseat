@@ -1,4 +1,5 @@
-use crate::presets::{Camera, Region};
+use crate::experience::{Experience, Sampler};
+use crate::presets::{Camera, Landscape, Mode, Region};
 use crate::render::Renderer;
 use crate::simulation::Ride;
 
@@ -12,6 +13,8 @@ struct BrowserEngine {
     ride: Ride,
     renderer: Renderer,
     pixels: Vec<u8>,
+    config: Vec<u8>,
+    sampler: Option<Sampler>,
 }
 
 impl BrowserEngine {
@@ -21,6 +24,8 @@ impl BrowserEngine {
             renderer: Renderer::new(&ride, true),
             ride,
             pixels: Vec::new(),
+            config: Vec::new(),
+            sampler: None,
         }
     }
 
@@ -62,6 +67,108 @@ pub unsafe extern "C" fn windowseat_frame(
         return std::ptr::null();
     };
     engine.frame(elapsed, seed, region, camera)
+}
+
+/// Select a preset using stable IDs and an exact 64-bit seed. Zero means failure.
+/// # Safety
+/// All v1 calls require null or a live, exclusively borrowed engine.
+#[no_mangle]
+pub unsafe extern "C" fn windowseat_preset_v1(
+    engine: *mut std::ffi::c_void,
+    seed: u64,
+    region: u32,
+    landscape: u32,
+    mode: u32,
+) -> u32 {
+    let Some(e) = (unsafe { engine.cast::<BrowserEngine>().as_mut() }) else {
+        return 0;
+    };
+    let (Some(region), Some(landscape), Some(mode)) = (
+        Region::by_id(region),
+        Landscape::by_id(landscape),
+        Mode::by_id(mode),
+    ) else {
+        return 0;
+    };
+    let ride = Ride {
+        seed,
+        region,
+        landscape,
+        mode,
+        camera: mode.default_camera(),
+        ..Ride::default()
+    };
+    let Ok(sampler) = Experience::new(ride).prepare() else {
+        return 0;
+    };
+    e.sampler = Some(sampler);
+    1
+}
+
+/// Reserve up to 1 MiB for a UTF-8 experience document.
+/// # Safety
+/// As for windowseat_preset_v1. Write exactly len bytes before the next engine call.
+#[no_mangle]
+pub unsafe extern "C" fn windowseat_buffer_v1(
+    engine: *mut std::ffi::c_void,
+    len: usize,
+) -> *mut u8 {
+    let Some(e) = (unsafe { engine.cast::<BrowserEngine>().as_mut() }) else {
+        return std::ptr::null_mut();
+    };
+    if !(1..=1048576).contains(&len) {
+        return std::ptr::null_mut();
+    }
+    e.config.resize(len, 0);
+    e.config.as_mut_ptr()
+}
+
+/// Load the buffered recording atomically. Returns the initial time or -1 on failure.
+/// # Safety
+/// As for windowseat_preset_v1.
+#[no_mangle]
+pub unsafe extern "C" fn windowseat_load_v1(engine: *mut std::ffi::c_void) -> f64 {
+    let Some(e) = (unsafe { engine.cast::<BrowserEngine>().as_mut() }) else {
+        return -1.;
+    };
+    let Ok(doc) = serde_json::from_slice::<Experience>(&e.config) else {
+        return -1.;
+    };
+    let start = doc.initial.elapsed;
+    let Ok(sampler) = doc.prepare() else {
+        return -1.;
+    };
+    e.sampler = Some(sampler);
+    start
+}
+
+/// Render a configured recording. Use u32::MAX for its recorded camera.
+/// # Safety
+/// As for windowseat_preset_v1. RGB bytes expire on the next call or free.
+#[no_mangle]
+pub unsafe extern "C" fn windowseat_frame_v1(
+    engine: *mut std::ffi::c_void,
+    elapsed: f64,
+    camera: u32,
+) -> *const u8 {
+    let Some(e) = (unsafe { engine.cast::<BrowserEngine>().as_mut() }) else {
+        return std::ptr::null();
+    };
+    let Some(sampler) = e.sampler.as_mut() else {
+        return std::ptr::null();
+    };
+    let Ok(mut ride) = sampler.state_at(elapsed) else {
+        return std::ptr::null();
+    };
+    if camera != u32::MAX {
+        let Some(view) = Camera::by_id(camera) else {
+            return std::ptr::null();
+        };
+        ride.camera = view;
+    }
+    e.renderer
+        .frame(&ride, BROWSER_WIDTH, BROWSER_HEIGHT, &mut e.pixels);
+    e.pixels.as_ptr()
 }
 
 /// Release an engine instance created by `windowseat_new`.

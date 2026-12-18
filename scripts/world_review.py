@@ -118,6 +118,7 @@ def resolve(a):
         weather=a.weather or spec.get("weather", "clear"),
         camera=a.camera or spec.get("camera", "window"),
         mode=spec.get("mode", "train"),
+        landscape=spec.get("landscape", "corridor"),
         inputs=spec.get("inputs", []),
         stage=a.stage,
         freeze=a.freeze,

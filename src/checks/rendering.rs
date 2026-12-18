@@ -53,16 +53,19 @@ fn side_views_match_turning_in_place() {
         ..Ride::default()
     };
     let point = ride.pose().point;
-    let facing = |heading| Some(Navigation {
-        at: 0.0,
-        point,
-        course: Some(Course {
-            heading,
-            start_heading: heading,
-            throttle: 0.0,
-            ease_in: false,
-        }),
-    });
+    let facing = |heading| {
+        Some(Navigation {
+            at: 0.0,
+            point,
+            course: Some(Course {
+                heading,
+                start_heading: heading,
+                throttle: 0.0,
+                start_throttle: None,
+                ease_in: false,
+            }),
+        })
+    };
     let mut renderer = Renderer::new(&ride, true);
     for (camera, heading) in [(Camera::Window, 90.0), (Camera::Carriage, 270.0)] {
         ride.camera = camera;

@@ -1,7 +1,8 @@
 use crate::geography::{Geography, Point};
 use crate::placement::{self, Candidate as PlacementCandidate, Group as PlacementGroup};
-use crate::presets::Region;
+use crate::presets::{Landscape, Region};
 use crate::random::{hash, unit};
+use crate::simulation::Ride;
 use crate::transport;
 use std::collections::{hash_map::RandomState, BTreeMap};
 use std::hash::BuildHasher;
@@ -140,6 +141,7 @@ struct Chunk {
 pub struct World {
     pub seed: u64,
     pub region: Region,
+    landscape: Landscape,
     chunks: BTreeMap<i64, Chunk>,
     accepted_features: std::collections::HashSet<u64>,
 }
@@ -149,8 +151,27 @@ impl World {
         Self {
             seed,
             region,
+            landscape: Landscape::Corridor,
             chunks: BTreeMap::new(),
             accepted_features: std::collections::HashSet::new(),
+        }
+    }
+
+    pub fn for_ride(ride: &Ride) -> Self {
+        Self {
+            landscape: ride.landscape,
+            ..Self::new(ride.seed, ride.region)
+        }
+    }
+
+    pub fn matches(&self, ride: &Ride) -> bool {
+        (self.seed, self.region, self.landscape) == (ride.seed, ride.region, ride.landscape)
+    }
+
+    pub fn stations(&self, x: f64) -> Vec<transport::Station> {
+        match self.landscape {
+            Landscape::Corridor => Vec::from(transport::around(self.seed, self.region, x)),
+            Landscape::Shore => Vec::new(),
         }
     }
 
@@ -163,6 +184,26 @@ impl World {
     }
 
     pub fn landmarks(&self, x: f64) -> [Landmark; 6] {
+        if self.landscape == Landscape::Shore {
+            // Fixed cells overlap at the query edges. Each landmark is owned
+            // by one cell, independent of observer position or load order.
+            let first = (x / 2304.).floor() as i64 - 2;
+            return std::array::from_fn(|i| {
+                let cell = first + i as i64;
+                let key = hash(self.key() ^ cell as u64 ^ 0x61b8e3);
+                let kind = match cell.rem_euclid(4) {
+                    0 => LandmarkKind::Lake,
+                    1 => LandmarkKind::Woods,
+                    2 => LandmarkKind::Village,
+                    _ => LandmarkKind::Fields,
+                };
+                Landmark {
+                    x: cell as f64 * 2304. + f64::from(unit(key)) * 300.,
+                    radius: 480. + f64::from(unit(key ^ 17)) * 390.,
+                    kind,
+                }
+            });
+        }
         let [before, current, next] = transport::around(self.seed, self.region, x);
         let past = self.leg_landmarks(&before, &current);
         let future = self.leg_landmarks(&current, &next);
@@ -286,7 +327,7 @@ impl World {
     /// position. Their coordinates and identities depend only on the world.
     pub fn scenery(&self, position: Point) -> Vec<Scenery> {
         let map = self.geography();
-        let stations = transport::around(self.seed, self.region, position.x);
+        let stations = self.stations(position.x);
         let mut objects = Vec::new();
         for station in &stations {
             let design = station.number.rem_euclid(3) as usize;
@@ -388,7 +429,14 @@ impl World {
 
         let col = (position.x / 12.0).floor() as i64;
         let row = (position.z / 10.0).floor() as i64;
-        for i in col - 11..=col + 11 {
+        // Keep a spacing halo outside the 150 m shore review radius, even
+        // when crossing the last column of a 12 m cell.
+        let radius = if self.landscape == Landscape::Shore {
+            15
+        } else {
+            11
+        };
+        for i in col - radius..=col + radius {
             for j in row - 11..=row + 11 {
                 let key = hash(map.key ^ (i as u64).wrapping_mul(0x9e3779b97f4a7c15) ^ j as u64);
                 if key % 6 == 0 {
@@ -538,6 +586,9 @@ impl World {
 
     /// World-space catenary anchors; rendering chooses their screen-space shape.
     pub fn catenary_poles(&self, x: f64) -> Vec<CatenaryPole> {
+        if self.landscape == Landscape::Shore {
+            return Vec::new();
+        }
         let first = ((x - 410.0) / 153.0).floor() as i64;
         (0..8)
             .map(|offset| {
@@ -562,7 +613,7 @@ impl World {
         let x0 = index as f64 * CHUNK;
         let x_mid = x0 + CHUNK / 2.0;
         let spots = self.landmarks(x_mid);
-        let stations = transport::around(self.seed, self.region, x_mid);
+        let stations = self.stations(x_mid);
         let woods = match self.region {
             Region::Alpine => 104,
             Region::Nordlys => 80,

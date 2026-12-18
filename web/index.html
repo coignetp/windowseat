@@ -15,7 +15,7 @@
     .help { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; margin-top: .65rem; color: #b7b7c2; }
     label { display: flex; gap: .4rem; align-items: center; color: #d3ced0; }
     select, input, button { color: inherit; background: #242938; border: 1px solid #555a69; border-radius: 4px; padding: .4rem .55rem; }
-    input { width: 12ch; }
+    input { width: 20ch; }
     canvas:fullscreen, canvas.expanded { width: 100%; height: 100%; object-fit: contain; border: 0; background: black; }
     canvas.expanded { position: fixed; inset: 0; z-index: 1; }
     [hidden] { display: none !important; }
@@ -29,8 +29,11 @@
     <canvas id="scene" width="480" height="270" aria-label="Animated pixel-art landscape"></canvas>
     <div class="controls">
       <label>World <select id="region"><!-- region --></select></label>
+      <label>Landscape <select id="landscape"><!-- landscape --></select></label>
+      <label>Travel <select id="mode"><!-- mode --></select></label>
       <label>View <select id="camera"><!-- camera --></select></label>
-      <label>Seed <input id="seed" type="number" min="0" max="4294967295"></label>
+      <label>Seed <input id="seed" type="text" inputmode="numeric" maxlength="20"></label>
+      <label>Replay <input id="recording" type="file" accept=".json"></label>
       <button id="share" type="button" title="Copy a link to this journey">Share</button>
       <button id="pause" type="button">Pause</button>
     </div>
@@ -60,15 +63,33 @@
 
     const region = document.querySelector('#region');
     const camera = document.querySelector('#camera');
+    const landscape = document.querySelector('#landscape');
+    const mode = document.querySelector('#mode');
+    const recording = document.querySelector('#recording');
+    const validSeed = value => /^[0-9]{1,20}$/.test(value) && BigInt(value) <= 18446744073709551615n;
+    let preset, replay = false;
     const params = new URLSearchParams(location.search);
     const sharedSeed = params.get('seed');
-    seed.value = /^[0-9]+$/.test(sharedSeed) && Number(sharedSeed) <= Number(seed.max)
-      ? Number(sharedSeed) : crypto.getRandomValues(new Uint32Array(1))[0];
+    seed.value = validSeed(sharedSeed)
+      ? sharedSeed : crypto.getRandomValues(new Uint32Array(1))[0];
     seedLabel.textContent = seed.value;
-    for (const select of [region, camera]) {
+    for (const select of [region, camera, landscape, mode]) {
       const value = params.get(select.id);
       if (Array.from(select.options).some(option => option.value === value)) select.value = value;
     }
+
+    function updateTravel(resetView) {
+      mode.options[0].disabled = Number(landscape.value) === 1;
+      if (mode.options[0].disabled && Number(mode.value) === 0) {
+        mode.selectedIndex = 5;
+        resetView = true;
+      }
+      if (resetView) camera.selectedIndex = Number(mode.value) === 0 ? 0
+        : [2, 4].includes(Number(mode.value)) ? 2 : 4;
+    }
+    updateTravel(false);
+    const start = Number(params.get('at'));
+    if (start >= 0 && start <= 1e12) elapsed = start;
 
     // Local review only. Measure completed canvas writes, with no sampling
     // or overlay during normal playback. Report once after N intervals.
@@ -105,15 +126,25 @@
     let recordFrame = measurePacing(Number(params.get('pacing')));
 
     let redraw = true;
-    document.addEventListener('change', () => { redraw = true; });
+    document.addEventListener('change', event => {
+      if ([mode, landscape].includes(event?.target)) updateTravel(true);
+      redraw = true;
+    });
     seed.addEventListener('input', () => {
       seedLabel.textContent = seed.value;
       redraw = true;
     });
     document.querySelector('#share').addEventListener('click', async () => {
+      if (!validSeed(seed.value)) { status.textContent = 'Enter a valid unsigned 64-bit seed'; return; }
       const url = new URL(location.href);
       url.searchParams.delete('pacing');
-      url.searchParams.set('seed', Number(seed.value) >>> 0);
+      url.searchParams.set('seed', seed.value);
+      for (const select of [landscape, mode]) {
+        if (Number(select.value)) url.searchParams.set(select.id, select.value);
+        else url.searchParams.delete(select.id);
+      }
+      if (elapsed) url.searchParams.set('at', elapsed);
+      else url.searchParams.delete('at');
       url.searchParams.set('region', region.value);
       url.searchParams.set('camera', camera.value);
       try {
@@ -141,7 +172,7 @@
       const key = event.key.toLowerCase();
       if (key >= '1' && key <= '6') {
         camera.selectedIndex = Number(key) - 1;
-      } else if (key === 'g') {
+      } else if (key === 'g' && !replay) {
         region.selectedIndex = (region.selectedIndex + 1) % region.options.length;
       } else if (key === '+' || key === '=' || key === '-' || key === '_') {
         speedIndex = Math.max(0, Math.min(speeds.length - 1,
@@ -168,6 +199,29 @@
       ({ instance: { exports: wasm } } = await WebAssembly.instantiateStreaming(response, {}));
       engine = wasm.windowseat_new();
       status.textContent = 'Engine ready';
+      recording.addEventListener('change', async () => {
+        const file = recording.files[0];
+        if (!file) return;
+        try {
+          if (file.size > 1048576) throw Error('Replay exceeds 1 MiB');
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const address = wasm.windowseat_buffer_v1(engine, bytes.length);
+          if (!address) throw Error('Invalid replay size');
+          new Uint8Array(wasm.memory.buffer, address, bytes.length).set(bytes);
+          const initial = wasm.windowseat_load_v1(engine);
+          if (initial < 0) throw Error('Invalid or incompatible replay');
+          if (!replay) camera.add(new Option('Recorded', '-1'));
+          replay = true;
+          elapsed = initial;
+          lastTick = undefined;
+          camera.value = '-1';
+          for (const control of [mode, landscape, seed, region, document.querySelector('#share')]) control.disabled = true;
+          for (const control of [mode, landscape, seed, region]) control.parentElement.hidden = true;
+          seedLabel.textContent = 'from file';
+          status.textContent = 'Playing ' + file.name + ' · Reload to return to presets';
+          redraw = true;
+        } catch (error) { status.textContent = error.message; }
+      });
 
       function draw(now) {
         if (!paused || redraw) {
@@ -178,13 +232,26 @@
             elapsed += (now - lastTick) / 1000 * speeds[speedIndex];
             lastTick = now;
           }
-          const pointer = wasm.windowseat_frame(
-            engine,
-            elapsed,
-            Number(document.querySelector('#seed').value) >>> 0,
-            Number(region.value),
-            Number(document.querySelector('#camera').value),
-          );
+          if (!replay) {
+            const key = [seed.value, region.value, landscape.value, mode.value].join('/');
+            if (preset !== key) {
+              if (!validSeed(seed.value) || !wasm.windowseat_preset_v1(engine, BigInt(seed.value),
+                  Number(region.value), Number(landscape.value), Number(mode.value))) {
+                status.textContent = 'Check the seed and travel settings';
+                requestAnimationFrame(draw);
+                return;
+              }
+              status.textContent = 'Engine ready';
+              preset = key;
+            }
+          }
+          elapsed = Math.min(elapsed, 1e12);
+          const pointer = wasm.windowseat_frame_v1(engine, elapsed, Number(camera.value));
+          if (!pointer) {
+            status.textContent = 'Unable to sample this moment';
+            requestAnimationFrame(draw);
+            return;
+          }
           const rgb = new Uint8Array(wasm.memory.buffer, pointer, frameBytes);
           const rgba = image.data;
           for (let source = 0, target = 0; source < frameBytes; source += 3, target += 4) {

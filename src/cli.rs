@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 pub struct Options {
     pub ride: Ride,
+    pub recording: Option<windowseat::experience::Experience>,
     pub resolution: (u32, u32),
     pub encoding: Encoding,
     pub export: Option<PathBuf>,
@@ -34,6 +35,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             ride: Ride::default(),
+            recording: None,
             resolution: (960, 540),
             encoding: Encoding::Zlib,
             export: None,
@@ -107,12 +109,14 @@ const HELP: &str = "\
 Windowseat · An endless railway journey for Ghostty
 
 Usage
-  windowseat [train|walk|drive|sail] [options]
+  windowseat [train|walk|drive|sail|cycle|lookout] [options]
   --help, -h                       Show this help
   --version, -V                    Print the installed version
 
 Scenery
   --seed N                         Choose a seed for a reproducible ride
+  --experience FILE                Play or export a recorded JSON experience
+  --landscape corridor|shore       Railway corridor (default) or a shore without trains
   --world WORLD                    {worlds}
   --weather WEATHER                {weather}
   --time HH:MM                     Initial local time, default 17:30
@@ -153,7 +157,7 @@ Controls
   Tab shows the route, Space pauses, Q exits.
   Left and Right seek 30s. Up and Down change rate.
   G cycles worlds, N starts a new seed, B bookmarks, S exports a PNG.
-  T, W, D and A transfer to train, walking, driving and sailing.
+  T, W, D, A, C and O select train, walking, driving, sailing, cycling and lookout.
   In exploration modes, J and L steer, I and K adjust throttle, R turns around and F switches route following.
   M toggles ambience, - and + adjust its volume.
 ";
@@ -161,6 +165,7 @@ Controls
 pub fn parse() -> Result<Option<(Options, State)>> {
     let mut opt = Options::default();
     let mut mode = None;
+    let mut landscape = None;
     let mut seed = None;
     let mut region = None;
     let mut weather = None;
@@ -173,6 +178,7 @@ pub fn parse() -> Result<Option<(Options, State)>> {
     let mut start_at = None;
     let mut heading: Option<f64> = None;
     let mut start_heading: Option<f64> = None;
+    let mut start_throttle: Option<f64> = None;
     let mut throttle: Option<f64> = None;
     let mut contact = None;
     let mut yielding = Vec::new();
@@ -201,7 +207,11 @@ pub fn parse() -> Result<Option<(Options, State)>> {
                 print!("{help}");
                 return Ok(None);
             }
-            "train" | "walk" | "drive" | "sail" => mode = Some(arg.parse()?),
+            "--experience" => {
+                opt.recording = Some(serde_json::from_slice(&std::fs::read(value()?)?)?)
+            }
+            "--landscape" => landscape = Some(value()?.parse::<crate::presets::Landscape>()?),
+            "train" | "walk" | "drive" | "sail" | "cycle" | "lookout" => mode = Some(arg.parse()?),
             "--seed" => seed = Some(value()?.parse()?),
             "--world" => region = Some(value()?.parse()?),
             "--weather" => weather = Some(value()?.parse()?),
@@ -246,6 +256,7 @@ pub fn parse() -> Result<Option<(Options, State)>> {
             "--start-at" => start_at = Some(duration(&value()?)?),
             "--heading" => heading = Some(value()?.parse()?),
             "--initial-heading" => start_heading = Some(value()?.parse()?),
+            "--initial-throttle" => start_throttle = Some(value()?.parse()?),
             "--throttle" => throttle = Some(value()?.parse()?),
             "--contact" => {
                 let v = value()?;
@@ -342,6 +353,48 @@ pub fn parse() -> Result<Option<(Options, State)>> {
     } else {
         State::default()
     };
+    if let Some(recording) = &opt.recording {
+        if resume
+            || bookmark.is_some()
+            || opt.list
+            || mode.is_some()
+            || landscape.is_some()
+            || region.is_some()
+            || seed.is_some()
+            || weather.is_some()
+            || minutes.is_some()
+            || still
+            || train_offset.is_some()
+            || origin.is_some()
+            || start.is_some()
+            || start_at.is_some()
+            || heading.is_some()
+            || start_heading.is_some()
+            || throttle.is_some()
+            || start_throttle.is_some()
+            || ease_in
+            || contact.is_some()
+            || !yielding.is_empty()
+            || opt.timeline
+            || opt.simulate.is_some()
+            || opt.benchmark.is_some()
+        {
+            return Err(
+                "Use --experience with playback, --at, --camera, --share or --export".into(),
+            );
+        }
+        if opt.diagnostic && opt.export.is_none() {
+            return Err("--diagnostic requires --export".into());
+        }
+        opt.ride = recording
+            .clone()
+            .prepare()?
+            .state_at(elapsed.unwrap_or(recording.initial.elapsed))?;
+        if let Some(camera) = camera {
+            opt.ride.camera = camera;
+        }
+        return Ok(Some((opt, state)));
+    }
     let saved = resume || bookmark.is_some();
     let mut ride = if let Some(bookmark) = bookmark {
         state
@@ -375,7 +428,18 @@ pub fn parse() -> Result<Option<(Options, State)>> {
     if still {
         ride.still = true;
     }
+    if let Some(landscape) = landscape.filter(|l| *l != ride.landscape) {
+        ride.reset_route();
+        ride.landscape = landscape;
+        if !landscape.supports(ride.mode) {
+            ride.mode = Mode::Lookout;
+            ride.camera = ride.mode.default_camera();
+        }
+    }
     if let Some(mode) = mode {
+        if !ride.landscape.supports(mode) {
+            return Err("The shore landscape has no rail route".into());
+        }
         if saved {
             ride.change_mode(mode);
         } else {
@@ -407,6 +471,13 @@ pub fn parse() -> Result<Option<(Options, State)>> {
             at,
         });
     }
+    if start_throttle.is_some() && (ride.mode.ramp_seconds() == 0. || throttle.is_none() || ease_in)
+    {
+        return Err("Initial throttle requires a cycling throttle target".into());
+    }
+    if ride.mode == Mode::Lookout && (throttle.is_some_and(|v| v != 0.) || ease_in) {
+        return Err("A lookout cannot move".into());
+    }
     if start.is_some()
         || start_at.is_some()
         || heading.is_some()
@@ -415,21 +486,26 @@ pub fn parse() -> Result<Option<(Options, State)>> {
         || ease_in
     {
         if ride.mode == Mode::Train {
-            return Err("Starting position and heading apply to walk, drive and sail".into());
+            return Err("Starting position and heading require exploration or lookout".into());
         }
         let pose = ride.pose();
-        let course =
-            if heading.is_some() || start_heading.is_some() || throttle.is_some() || ease_in {
-                let heading = heading.unwrap_or(pose.heading);
-                Some(Course {
-                    heading,
-                    start_heading: start_heading.unwrap_or(heading),
-                    throttle: throttle.unwrap_or(1.0),
-                    ease_in,
-                })
-            } else {
-                None
-            };
+        let course = if heading.is_some()
+            || start_heading.is_some()
+            || throttle.is_some()
+            || start_throttle.is_some()
+            || ease_in
+        {
+            let heading = heading.unwrap_or(pose.heading);
+            Some(Course {
+                heading,
+                start_heading: start_heading.unwrap_or(heading),
+                throttle: throttle.unwrap_or(if ride.mode == Mode::Lookout { 0. } else { 1. }),
+                start_throttle,
+                ease_in,
+            })
+        } else {
+            None
+        };
         let navigation = Navigation {
             at: start_at.unwrap_or(ride.elapsed),
             point: start.unwrap_or(pose.point),
@@ -444,7 +520,7 @@ pub fn parse() -> Result<Option<(Options, State)>> {
         ride.transfer = None;
     }
     if let Some(contact) = contact {
-        if ride.mode == Mode::Train || ride.navigation.is_none_or(|nav| !contact.valid(nav)) {
+        if !ride.mode.steerable() || ride.navigation.is_none_or(|nav| !contact.valid(nav)) {
             return Err("Saved contact requires a valid exploration course".into());
         }
         ride.contact = Some(contact);
@@ -457,6 +533,9 @@ pub fn parse() -> Result<Option<(Options, State)>> {
     }
     if opt.diagnostic && opt.export.is_none() {
         return Err("--diagnostic requires --export".into());
+    }
+    if !ride.valid() {
+        return Err("Invalid ride settings".into());
     }
     opt.ride = ride;
     Ok(Some((opt, state)))

@@ -8,5 +8,9 @@
   "departure": {"event":"departure"},
   "weather": {"event":"weather","weather":"auto"},
   "dissolve": {"event":"dissolve","camera":"director"},
+  "walk": {"at":14,"mode":"walk","camera":"landscape"},
+  "drive": {"at":14,"mode":"drive","camera":"driver"},
+  "lookout": {"at":14,"mode":"lookout","landscape":"shore","camera":"landscape"},
+  "cycle": {"at":14,"mode":"cycle","landscape":"shore","camera":"driver","inputs":[[0,-8,-0.5],[15,8,0.5]]},
   "helm": {"at":14,"mode":"sail","camera":"landscape","inputs":[[0,0.2,0.5],[15,-0.1,0]]}
 }
