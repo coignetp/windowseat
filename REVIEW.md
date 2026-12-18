@@ -316,3 +316,46 @@ These measurements exclude terminal flush, browser presentation and display
 refresh. Full unattended native and browser pacing sessions, long-run memory
 measurements and a second person's comfort review through two legs of every
 route remain outstanding. Headless Chrome could not attach to a display link.
+
+## PLAN verification · 2026-12-18
+
+`cargo test --locked` passed with 115 tests and eight ignored. The release
+script passed with `CARGO_NET_OFFLINE=true`, including temporary installation,
+PTY smoke and a 1,800-second generation 3 Director simulation. A plain release
+script attempt could not refresh crates.io because network access was
+unavailable; offline mode used the existing cache. All eight normally ignored
+release tests also passed separately, including the timing benchmarks and
+offline audio sample generation. The Python sequence review
+completed 160 sequences and eight route timelines (both reference seeds in
+all four worlds), writing replay commands, contact sheets and metrics to
+  `target/plan-review/metrics.json`. Pixel-delta flags remain review cues
+  rather than diagnoses.
+
+`./scripts/build-wasm.sh` and `node tests/viewer.mjs` passed with Node v22.22.0.
+That test covers the shared seed, all six camera options and fullscreen
+interaction. A fresh 100-seed-per-world sweep verified 400 routes and 12
+samples per route. Its longest low-water interval is Cyberpunk seed 31 from
+2375.952 to 2388.952 s; the sweep reports this as an obstruction candidate,
+and the visual cause has not yet been classified.
+
+The sequence report's 1,043 flagged pairs contain 1,226 distinct frames.
+Every distinct flagged frame replayed byte-for-byte. I inspected the eight
+five-second Window water sheets, plus Komorebi's dusk, storm, rain, sleet,
+station and Director sheets and Cyberpunk's rainy canal and Market Station
+sheets. This is a focused visual sample, not a classification of all 160
+contact sheets.
+
+The eight reference-seed route timelines record each cut and its cause. All
+station approach cuts occur 49 s before arrival and preserve the Driver shot
+through dwell. The shortest completed shot is 45.565 s in Alpine seed 1985.
+The Komorebi 1984 first cut begins at 115.354 s; 196 s is a steady-shot
+control, so PLAN.md now points the dissolve review at the actual cut. Clear
+and rainy Cyberpunk exports at blend start, midpoint and end show a smooth
+average pixel-brightness transition. Rust continuity tests also confirm that
+seek and playback render the same dissolve composition.
+
+The offline listening test generated 60 s clear and drizzle PCM files and
+converted them to 48 kHz mono WAVs under `target/plan-review/`. The synthesis
+test asserts samples stay below clipping. No human listening or hardware
+latency measurement was performed. Physical display pacing, a full
+normal-speed ride review, and hardware listening remain open.

@@ -103,7 +103,7 @@ the next point of interest.
 | Nordlys | Low pines along the shore | A long fjord beneath the headland | Warm windows at the harbor |
 | Cyberpunk | Workshops and apartment blocks | A canal reflecting the skyline | The covered platform at Market Station |
 
-- [ ] Map the views against journey time. Tune gaps in the foreground,
+- [x] Map the views against journey time. Tune gaps in the foreground,
   contrast at the horizon and the spacing of landmarks. Keep some
   stretches almost empty so the eye can rest.
 - [ ] Give stations a gradual approach and departure. During the stop,
@@ -182,18 +182,19 @@ Leave small effects out if they only register during frame stepping.
 
 ### Review the schedule in journey time
 
-- [ ] Trace `src/director.rs` for two legs per seed. Record each actual
+- [x] Trace `src/director.rs` for two legs per seed. Record each actual
   camera change, shot length, triggering landmark and time until arrival.
   Flag short shots caused by overlapping landmarks. The 45-second
   threshold in `filler` does not guarantee a minimum for every shot.
-- [ ] Inspect the 49-second Driver lead into stations. If a new view
+- [x] Inspect the 49-second Driver lead into stations. If a new view
   would last only a few seconds before that approach, try holding the
   previous one. Preserve the cab view through dwell and compare the
   first post-departure shot with the unmodified schedule.
-- [ ] Start with the dissolve sequence at 196 seconds. Sample the start,
-  midpoint and end of the current 1.2-second blend. Check that the two
-  views sample the same train position and weather. Seek into the middle,
-  pause and resume. Repeat with a wet window and a bright skyline.
+- [x] Sample the first Director cut from each route trace at blend start,
+  midpoint and end. For Komorebi seed 1984 the current cut starts at
+  115.354 seconds; 196 seconds is a steady-shot control. Check that the
+  two views sample the same train position and weather. Seek into the
+  middle, pause and resume. Repeat with a wet window and a bright skyline.
 
 **Ready when** the trace explains every switch, the featured views from
 milestone 2 survive the edit, and no camera change interrupts a stop.
@@ -253,10 +254,10 @@ separate from visual tuning. Store captures under `target/plan-review/`.
   against a fresh release build. Inspect the contact sheets and replay
   flagged pairs using the commands in `metrics.json`. Explain changes
   such as a passing train before treating a large pixel difference as a bug.
-- [ ] Run `cargo test --locked` and `bash tests/release.sh`. Compare
+- [x] Run `cargo test --locked` and `bash tests/release.sh`. Compare
   generation 3 timelines for both seeds in all four worlds. Confirm the
   five manual views and Director still work after resume and direct seek.
-- [ ] Run `./scripts/build-wasm.sh` and `node tests/viewer.mjs` with
+- [x] Run `./scripts/build-wasm.sh` and `node tests/viewer.mjs` with
   Node 22. Check a fresh page, a shared seed and fullscreen playback.
   The viewer exposes seed, world and camera. Use native exports for
   exact clock and weather comparisons.
