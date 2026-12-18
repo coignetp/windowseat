@@ -1,0 +1,12 @@
+{
+  "bay": {"pin":"widest"},
+  "entry": {"pin":"entry"},
+  "exit": {"pin":"exit"},
+  "quiet": {"at":187},
+  "arrival": {"event":"arrival"},
+  "station": {"event":"station"},
+  "departure": {"event":"departure"},
+  "weather": {"event":"weather","weather":"auto"},
+  "dissolve": {"event":"dissolve","camera":"director"},
+  "helm": {"at":14,"mode":"sail","camera":"landscape","inputs":[[0,0.2,0.5],[15,-0.1,0]]}
+}

@@ -263,12 +263,11 @@ impl Sprite {
         }
     }
 
-    pub fn ferry(self, c: &mut Canvas, direction: i32, light: Light, key: u64) {
+    pub fn ferry(self, c: &mut Canvas, direction: i32, light: Light) {
         let at = |dx: i32, dy: i32| self.at(direction * dx, dy);
         let hull = light.haze(rgb(0x343e59), 0.29);
         let stripe = light.haze(rgb(0xad655a), 0.36);
         let cabin = light.haze(rgb(0xf4cb9b), 0.34);
-        let wake = mix(light.water, light.sun, 0.44);
         let shape = [
             at(-15, -3),
             at(-3, -2),
@@ -296,19 +295,27 @@ impl Sprite {
         c.line(at(-11, -3), at(-11, -6), hull);
         c.line(at(-11, -6), at(-4, -10), hull);
         c.line(at(8, -4), at(12, -4), cabin);
-        for i in 0..7 {
-            let key = hash(key ^ i);
-            let dx = -17 - i as i32 * 3;
-            let dy = i as i32 % 3 + 1;
-            c.line(
-                at(dx, dy),
-                at(dx - 2 - (key % 6) as i32, dy),
-                mix(light.water, wake, 1.0 - i as f32 * 0.10),
-            );
+    }
+
+    pub fn reflection(self, c: &mut Canvas, direction: i32, light: Light, key: u64, seconds: f64) {
+        let phase = seconds * 2.1 + f64::from(unit(key)) * 6.0;
+        for i in 0..9 {
+            let wave = (phase - f64::from(i) * 1.4).sin();
+            let (x, y) = self.at(-direction * (17 + i * 3), 1 + i % 3);
+            let foam = mix(light.water, light.sun, 0.54);
+            for j in 0..(self.scale * 4.0).ceil() as i32 {
+                c.ripple(x - direction * j, y, foam,
+                    (0.55 + wave as f32 * 0.22) * (1.0 - i as f32 / 10.0));
+            }
         }
-        for dx in [-9, -4, 3, 5, 11] {
-            let (xx, yy) = at(dx, 3);
-            c.blend(xx, yy, stripe, 0.45);
+        for i in 1..=6 {
+            let (x, y) = self.at(0, i);
+            let shift = (1.6 * (phase + f64::from(i)).sin()).round() as i32;
+            let half = ((15 - i * 2) as f32 * self.scale).round() as i32;
+            for dx in -half..=half {
+                let color = if i < 3 { rgb(0x483e53) } else { light.peach };
+                c.ripple(x + dx + shift, y, color, 0.38 - i as f32 * 0.04);
+            }
         }
     }
 
@@ -359,7 +366,22 @@ impl Sprite {
         }
     }
 
-    pub fn verge(self, c: &mut Canvas, light: Light, region: Region, key: u64) {
+    pub fn reeds(self, c: &mut Canvas, light: Light, key: u64, bend: f64) {
+        let stalk = light.haze(rgb(0x536450), 0.18);
+        let plume = mix(stalk, light.peach, 0.52);
+        for i in 0..7 {
+            let h = hash(key ^ i);
+            let root = (h % 15) as i32 - 7;
+            let height = 8 + ((h >> 8) % 8) as i32;
+            let tip = root + (bend * height as f64 / 10.0).round() as i32;
+            self.line(c, (root, 0), (tip, -height), stalk);
+            if h & 1 == 0 {
+                self.line(c, (tip, -height), (tip, -height - 2), plume);
+            }
+        }
+    }
+
+    pub fn verge(self, c: &mut Canvas, light: Light, region: Region, key: u64, bend: f64) {
         let stems = light.haze(rgb(0x5f705d), 0.16);
         let petal = light.haze(rgb(if key & 1 == 0 { 0xcda77f } else { 0xbb8691 }), 0.13);
         if key % 4 == 0 {
@@ -402,7 +424,9 @@ impl Sprite {
             let hash = crate::random::hash(key ^ i);
             let x = (hash % 23) as i32 - 11;
             let y = -5 - ((hash >> 12) % 12) as i32;
-            self.line(c, (x / 2, 0), (x, y), stems);
+            let root = x / 2;
+            let x = x + (bend * f64::from(-y) / 12.0).round() as i32;
+            self.line(c, (root, 0), (x, y), stems);
             if hash & 3 != 0 {
                 self.rect(c, x, y, 2, 2, petal);
             }

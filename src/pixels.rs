@@ -18,6 +18,8 @@ pub struct Canvas {
     pub pixels: Vec<Color>,
     layer_buffer: Vec<Color>,
     terrain_depth: Vec<f32>,
+    water: Vec<bool>,
+    pub passes: Option<Vec<(&'static str, Vec<u8>)>>,
     sprite_depth: Option<f32>,
 }
 
@@ -27,7 +29,15 @@ impl Canvas {
             pixels: vec![[0; 3]; (WIDTH * HEIGHT) as usize],
             layer_buffer: Vec::new(),
             terrain_depth: Vec::new(),
+            water: Vec::new(),
+            passes: None,
             sprite_depth: None,
+        }
+    }
+
+    pub fn checkpoint(&mut self, label: &'static str) {
+        if let Some(passes) = &mut self.passes {
+            passes.push((label, self.pixels.as_flattened().to_vec()));
         }
     }
 
@@ -80,6 +90,8 @@ impl Canvas {
     pub fn begin_terrain(&mut self) {
         self.sprite_depth = None;
         self.terrain_depth.resize(self.pixels.len(), f32::INFINITY);
+        self.water.resize(self.pixels.len(), false);
+        self.water.fill(false);
         self.terrain_depth.fill(f32::INFINITY);
     }
 
@@ -94,8 +106,20 @@ impl Canvas {
         for y in top.max(0)..bottom.min(HEIGHT) {
             let i = (y * WIDTH + x) as usize;
             self.terrain_depth[i] = distance;
+            self.water[i] = color.is_none();
             if let Some(color) = color {
                 self.pixels[i] = color;
+            }
+        }
+    }
+
+    /// Reflections lie on the water surface, closer than the hull. Draw
+    /// before sprites so nearer objects still cover the reflected pixels.
+    pub fn ripple(&mut self, x: i32, y: i32, color: Color, strength: f32) {
+        if (0..WIDTH).contains(&x) && (0..HEIGHT).contains(&y) {
+            let i = (y * WIDTH + x) as usize;
+            if self.water[i] {
+                self.pixels[i] = mix(self.pixels[i], color, strength);
             }
         }
     }

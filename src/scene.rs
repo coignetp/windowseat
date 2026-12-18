@@ -128,7 +128,19 @@ impl District {
                 Region::Nordlys => (14.0, 9.0),
                 Region::Cyberpunk => (3.0, 1.0),
             };
-            let volume = base + (massif - 0.5) * broad_range + (spur - 0.5) * 4.0;
+            // Ease down the decorative bank at the water reveal. Evaluate
+            // this at the terrain point, never at the camera, so reversing or
+            // switching views cannot move foundations, roads or tree roots.
+            let opening = if matches!(self.region, Region::Komorebi | Region::Alpine) {
+                self.landmarks.iter()
+                    .filter(|spot| matches!(spot.kind, LandmarkKind::Lake | LandmarkKind::Bridge))
+                    .map(|spot| 1.0 - smooth(((point.x - spot.x).abs() - 115.0) / 370.0))
+                    .fold(0.0, f64::max)
+            } else {
+                0.0
+            };
+            let volume = (base + (massif - 0.5) * broad_range + (spur - 0.5) * 4.0)
+                * (1.0 - opening * 0.36);
             elevation.meters += foreground * volume;
             elevation.rock = elevation
                 .rock
@@ -152,7 +164,7 @@ impl District {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Object {
     Feature(Feature, Option<PedestrianPose>),
     Attachment(animation::Attachment),
@@ -200,7 +212,11 @@ pub struct Scene {
 
 impl Scene {
     pub fn sample(world: &mut World, ride: &Ride) -> Self {
-        let pose = ride.pose();
+        Self::sample_at_pose(world, ride, ride.pose())
+    }
+
+    /// Keep the camera and animation clocks independent for isolated review.
+    pub fn sample_at_pose(world: &mut World, ride: &Ride, pose: Pose) -> Self {
         world.load(pose.point.x);
         let weather = weather::conditions(ride);
         let light = atmosphere::light(ride, weather);
@@ -396,6 +412,19 @@ impl Scene {
                 let bank = map.section(x);
                 let z = bank.shore + (bank.opposite - bank.shore) * fraction;
                 place(Point { x, z }, Object::Ferry(ferry.direction, key));
+            }
+        }
+        // A short shuttle on the approach side of each coastal bridge.
+        // Leave the central span clear even at the end of the course.
+        if world.region == Region::Komorebi {
+            for bridge in district.landmarks.iter().filter(|spot| {
+                spot.kind == LandmarkKind::Bridge && (spot.x - pose.point.x).abs() < 2100.0
+            }) {
+                let key = crate::random::hash(map.key ^ bridge.x.to_bits());
+                let (x, direction) = animation::shuttle(bridge.x, key, seconds);
+                let bank = map.section(x);
+                let z = bank.shore + (bank.opposite - bank.shore) * 0.61;
+                place(Point { x, z }, Object::Ferry(direction, key));
             }
         }
         let candidates: Vec<_> = objects

@@ -274,3 +274,75 @@ fn storm_light_has_no_launch_flash_or_single_frame_jump() {
     assert!((10..=20).contains(&peak));
     assert_eq!(last, 0);
 }
+
+#[test]
+fn bay_shuttle_remains_visible_and_replays_behind_a_foreground_roof() {
+    use crate::scene::Object;
+    let ride = Ride {
+        elapsed: 410.741,
+        weather: Weather::Clear,
+        ..Ride::default()
+    };
+    let mut world = World::new(ride.seed, ride.region);
+    let mut scene = Scene::sample(&mut world, &ride);
+    let mut renderer = Renderer::new(&ride, true);
+    let mut expected = Vec::new();
+    renderer.frame(&ride, 480, 270, &mut expected);
+    let mut pixels = Vec::new();
+    renderer.frame_scene(&ride, &scene, 480, 270, &mut pixels);
+    assert_eq!(expected, pixels);
+    let index = scene.objects.iter().position(|p| matches!(p.object, Object::Ferry(..))).unwrap();
+    let ferry = scene.objects.remove(index);
+    renderer.frame_scene(&ride, &scene, 480, 270, &mut pixels);
+    let differences = |a: &[u8], b: &[u8]| {
+        a.chunks_exact(3).zip(b.chunks_exact(3)).filter(|(p, q)| p != q).count()
+    };
+    let exposed = differences(&expected, &pixels);
+    assert!(exposed > 32, "only {exposed} shuttle pixels survive terrain");
+    // Place a foreground house along the same ray in this fixture only.
+    let view = View::new(scene.pose, scene.mode, ride.camera, &scene.district);
+    let (_, u, v, _) = view.continuous(ferry.point, ferry.altitude).unwrap();
+    let mut point = scene.pose.point;
+    point.z = 65.0;
+    let (_, center, ground, scale) = view.continuous(point, 0.0).unwrap();
+    point.x += (u - center) / f64::from(scale);
+    let altitude = (ground - v - 4.0) / f64::from(scale);
+    scene.objects.push(crate::scene::Placed {
+        point,
+        altitude,
+        object: Object::Feature(crate::world::Feature {
+            key: 42, kind: crate::world::FeatureKind::House, x: point.x, z: point.z,
+        }, None),
+    });
+    renderer.frame_scene(&ride, &scene, 480, 270, &mut expected);
+    scene.objects.push(ferry);
+    renderer.frame_scene(&ride, &scene, 480, 270, &mut pixels);
+    assert!(differences(&expected, &pixels) < exposed / 2);
+    world.load(90_000.0);
+    let replay = Scene::sample(&mut world, &ride);
+    renderer.frame_scene(&ride, &replay, 480, 270, &mut pixels);
+    renderer.frame(&ride, 480, 270, &mut expected);
+    assert_eq!(expected, pixels);
+}
+
+#[test]
+fn wake_is_clipped_to_water_and_covered_by_nearer_sprites() {
+    let ride = Ride::default();
+    let light = atmosphere::light(&ride, crate::weather::conditions(&ride));
+    let mut canvas = Canvas::new();
+    canvas.begin_terrain();
+    for x in 0..100 {
+        canvas.terrain_column(x, 0, 100, 50.0, (x < 32).then_some([7; 3]));
+    }
+    let before = canvas.pixels.clone();
+    crate::sprites::Sprite::new(50, 50, 1.0).reflection(&mut canvas, 1, light, 12, 4.0);
+    assert_ne!(canvas.pixels, before);
+    for (i, pixel) in canvas.pixels.iter().enumerate() {
+        if i % 480 < 32 {
+            assert_eq!(pixel, &before[i]);
+        }
+    }
+    canvas.sprite_depth(Some(12.0));
+    canvas.rect(0, 50, 100, 10, [17; 3]);
+    assert_eq!(canvas.pixels[53 * 480 + 50], [17; 3]);
+}

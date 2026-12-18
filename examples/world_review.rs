@@ -1,0 +1,491 @@
+//! Batch capture using the same immutable scene for both renderers.
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{collections::BTreeMap, fs, path::Path, time::Instant};
+use windowseat::{
+    diagnostic::DiagnosticRenderer,
+    png::png,
+    presets::{Camera, Mode, Region, Weather},
+    render::{Layers, Renderer, View},
+    scene::{Object, Scene},
+    simulation::{Engine, Ride},
+    transport,
+    world::{FeatureKind, World, CACHE_LIMIT, CHUNK, GENERATION},
+};
+
+#[derive(Deserialize)]
+struct Case {
+    schema: u32,
+    generation: u32,
+    seed: u64,
+    world: Region,
+    minutes: f64,
+    weather: Weather,
+    camera: Camera,
+    mode: Mode,
+    start: f64,
+    fps: u32,
+    frames: u32,
+    size: [u32; 2],
+    stage: String,
+    cache: bool,
+    layers: Vec<String>,
+    freeze: String,
+    inputs: Vec<(u32, f64, f64)>,
+    #[serde(default)]
+    passes: bool,
+}
+
+fn candidates(world: &World, x: f64) -> Value {
+    let mut rows = BTreeMap::new();
+    for f in world.nearby_features(x, 384.) {
+        let reason = match f.kind {
+            FeatureKind::Tree | FeatureKind::Grass if !world.feature_accepted(f.key) => "spacing",
+            FeatureKind::Boat if f.key % 7 != 0 => "boat density",
+            _ => "candidate",
+        };
+        let point = world.geography().feature(f, 0.);
+        rows.insert(
+            f.key.to_string(),
+            json!([f.kind.name(), point.x, point.z, reason]),
+        );
+    }
+    let map = world.geography();
+    let scenery: Vec<_> = world
+        .scenery(windowseat::geography::Point { x, z: 0. })
+        .into_iter()
+        .filter(|s| (s.point.x - x).abs() <= 384.)
+        .map(|s| {
+            json!([
+                s.point.x,
+                s.point.z,
+                format!("{:?}", s.kind),
+                map.elevation(s.point)
+            ])
+        })
+        .collect();
+    let banks: Vec<_> = (-24..=24)
+        .map(|i| {
+            let at = x + i as f64 * 16.;
+            let b = world.geography().section(at);
+            json!([at, b.shore, b.opposite, b.road])
+        })
+        .collect();
+    json!({"scenery":scenery,"features":rows,"banks":banks,"landmarks":format!("{:?}",world.landmarks(x))})
+}
+
+fn verify(world: &mut World, x: f64) -> Value {
+    world.load(x);
+    let expected = candidates(world, x);
+    for offset in [-CHUNK, CHUNK, CHUNK * 20.] {
+        world.load(x + offset);
+        world.load(x);
+        assert!(world.count() <= CACHE_LIMIT);
+        assert_eq!(expected, candidates(world, x), "cache history at {x}");
+    }
+    expected
+}
+
+fn trace(scene: &Scene, camera: Camera) -> Value {
+    let active = if camera == Camera::Director {
+        scene.director.0
+    } else {
+        camera
+    };
+    let view = View::new(scene.pose, scene.mode, active, &scene.district);
+    let mut tracks = BTreeMap::new();
+    for p in &scene.objects {
+        let bank = scene.district.map.section(p.point.x);
+        match p.object {
+            Object::Feature(f, _) if f.kind == FeatureKind::Boat => {
+                assert!(
+                    (bank.shore..bank.opposite).contains(&p.point.z),
+                    "stranded skiff {}",
+                    f.key
+                );
+            }
+            Object::Feature(f, _) if matches!(f.kind, FeatureKind::House | FeatureKind::Tower) => {
+                let ground = scene.district.elevation(p.point, bank);
+                assert_eq!(p.altitude, ground.meters, "foundation {}", f.key);
+                assert!(!(bank.shore..bank.opposite).contains(&p.point.z));
+            }
+            Object::WaterBridge { next, .. } => {
+                assert_eq!(p.point.x, next.x);
+                assert!(next.z > p.point.z && next.z <= bank.opposite);
+            }
+            _ => {}
+        }
+        let (id, kind) = match p.object {
+            Object::Feature(f, _) => (f.key.to_string(), f.kind.name()),
+            Object::Ferry(_, k) => {
+                let b = scene.district.map.section(p.point.x);
+                assert!(
+                    (b.shore..b.opposite).contains(&p.point.z),
+                    "stranded ferry {k}"
+                );
+                (format!("ferry-{k}"), "ferry")
+            }
+            Object::Planter(id) => (format!("planter-{id}"), "planter"),
+            Object::BicycleRack(id) => (format!("rack-{id}"), "rack"),
+            Object::Verge(id) => (format!("verge-{id}"), "verge"),
+            Object::Station(i) => (format!("station-{}", scene.stations[i].number), "station"),
+            other => {
+                let name = match other {
+                    Object::Attachment(_) => "flag",
+                    Object::Lamp => "lamp",
+                    Object::WaterBridge { .. } => "span",
+                    Object::BridgePost { .. } => "post",
+                    Object::Buoy(_) => "buoy",
+                    Object::Shelter(_) => "shelter",
+                    _ => unreachable!(),
+                };
+                (format!("{name}@{},{}", p.point.x, p.point.z), name)
+            }
+        };
+        if let Some((depth, u, v, _)) = view.continuous(p.point, p.altitude) {
+            let (_, sx, sy, _) = view.project(p.point, p.altitude).unwrap();
+            assert!(
+                (u - f64::from(sx)).abs() < 1.0 && (v - f64::from(sy)).abs() < 1.0,
+                "snap {id}"
+            );
+            let point = json!({
+                "kind":kind, "xyz":[p.point.x,p.point.z,p.altitude], "uv":[u,v],
+                "pixel":[sx,sy], "depth":depth, "pose":format!("{:?}",p.object)
+            });
+            assert!(
+                tracks.insert(id.clone(), point).is_none(),
+                "duplicate anchor {id}"
+            );
+        }
+    }
+    json!({
+        "tracks":tracks,"camera":scene.director,"active":active,
+        "weather":format!("{:?}",scene.weather),"light":[scene.light.horizon,scene.light.water],
+        "pose":format!("{:?}",scene.pose)
+    })
+}
+
+// Inspect a 13-second interval at one-second spacing. Compare the full
+// composite to the same scene without its water pass, including occluders.
+fn opening(world: &mut World) -> Value {
+    use windowseat::world::LandmarkKind;
+    let seed = world.seed;
+    let region = world.region;
+    let mut ride = Ride {
+        seed,
+        region,
+        minutes: 540.,
+        weather: Weather::Clear,
+        ..Ride::default()
+    };
+    let spot = (0..32)
+        .flat_map(|n| {
+            world.leg_landmarks(
+                &transport::station(seed, region, n),
+                &transport::station(seed, region, n + 1),
+            )
+        })
+        .find(|l| matches!(l.kind, LandmarkKind::Bridge | LandmarkKind::Lake));
+    let Some(spot) = spot else { return Value::Null };
+    let center = transport::train_time_at(seed, region, spot.x);
+    let mut renderer = Renderer::new(&ride, true);
+    let (mut full, mut dry) = (Vec::new(), Vec::new());
+    let mut streak = 0;
+    let mut longest = 0;
+    let mut streak_start = 0;
+    let mut longest_start = 0;
+    let mut counts = Vec::new();
+    for offset in -15..=15 {
+        ride.elapsed = center + f64::from(offset);
+        let scene = Scene::sample(world, &ride);
+        renderer.layers.water = true;
+        renderer.frame_scene(&ride, &scene, 320, 180, &mut full);
+        renderer.layers.water = false;
+        renderer.frame_scene(&ride, &scene, 320, 180, &mut dry);
+        let count = full
+            .chunks_exact(3)
+            .zip(dry.chunks_exact(3))
+            .filter(|(a, b)| a != b)
+            .count();
+        counts.push(count);
+        if count < 288 {
+            if streak == 0 {
+                streak_start = offset;
+            }
+            streak += 1;
+            if streak > longest {
+                longest = streak;
+                longest_start = streak_start;
+            }
+        } else {
+            streak = 0;
+        }
+    }
+    json!({"at":center,"blocked_samples":longest,"blocked_start":center+f64::from(longest_start),"blocked_end":center+f64::from(longest_start+longest),"sample_seconds":1,"water_pixels":counts})
+}
+
+fn sweep(n: u64) {
+    for &region in Region::ALL {
+        for seed in 0..n {
+            let mut w = World::new(seed, region);
+            let mut samples = Vec::new();
+            for i in 1..=12 {
+                let at = i as f64 * 85.;
+                let x = transport::journey(seed, region, at).x;
+                let x = (x / CHUNK).round() * CHUNK;
+                let data = verify(&mut w, x);
+                let b = w.geography().section(x);
+                assert!(b.opposite > b.shore);
+                let scene = Scene::sample(
+                    &mut w,
+                    &Ride {
+                        region,
+                        seed,
+                        elapsed: at,
+                        ..Ride::default()
+                    },
+                );
+                let a = trace(&scene, Camera::Landscape);
+                w.load(x + CHUNK * 20.);
+                let other = Scene::sample(
+                    &mut w,
+                    &Ride {
+                        region,
+                        seed,
+                        elapsed: at,
+                        ..Ride::default()
+                    },
+                );
+                assert_eq!(a, trace(&other, Camera::Landscape));
+                let next = Scene::sample(
+                    &mut w,
+                    &Ride {
+                        region,
+                        seed,
+                        elapsed: at + 1. / 30.,
+                        ..Ride::default()
+                    },
+                );
+                let after = trace(&next, Camera::Landscape);
+                let mut silhouettes = BTreeMap::new();
+                let mut blocked = [false; 48];
+                let mut peak = 0.0_f64;
+                let mut count = 0;
+                for (id, v) in a["tracks"].as_object().unwrap() {
+                    let u = v["uv"][0].as_f64().unwrap();
+                    let y = v["uv"][1].as_f64().unwrap();
+                    if !(0.0..480.).contains(&u) || !(0.0..270.).contains(&y) {
+                        continue;
+                    }
+                    count += 1;
+                    let kind = v["kind"].as_str().unwrap();
+                    if matches!(kind, "house" | "tower" | "tree") {
+                        *silhouettes.entry(kind).or_insert(0) += 1;
+                        if v["depth"].as_f64().unwrap() < 350. {
+                            blocked[(u / 10.) as usize] = true;
+                        }
+                    }
+                    if let Some(new) = after["tracks"].get(id) {
+                        let projected = new["uv"][0].as_f64().unwrap() - u;
+                        let snapped =
+                            new["pixel"][0].as_f64().unwrap() - v["pixel"][0].as_f64().unwrap();
+                        let residual = (projected - snapped).abs();
+                        assert!(residual <= 1.0, "motion {id}");
+                        peak = peak.max(residual);
+                    }
+                }
+                samples.push(json!({"at":at,"anchors":count,"repeat":silhouettes.values().max().copied().unwrap_or(0),
+                    "blocked_bins":blocked.iter().filter(|b|**b).count(),"snap_error":peak,
+                    "candidates":data["features"].as_object().unwrap().len()}));
+            }
+            println!(
+                "{}",
+                json!({"seed":seed,"world":region,"samples":samples,"opening":opening(&mut w)})
+            );
+        }
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let arg = std::env::args().nth(1).unwrap();
+    if arg == "events" {
+        let seed = std::env::args().nth(2).unwrap().parse()?;
+        let region = std::env::args().nth(3).unwrap().parse().unwrap();
+        let world = World::new(seed, region);
+        let mut ride = Ride {
+            seed,
+            region,
+            weather: std::env::args()
+                .nth(4)
+                .unwrap_or_else(|| "clear".to_string())
+                .parse()
+                .unwrap(),
+            camera: Camera::Director,
+            ..Ride::default()
+        };
+        let stop = transport::station(seed, region, 1);
+        let mut events = json!({"arrival":stop.arrival,"departure":stop.arrival+stop.dwell,"station":stop.arrival+stop.dwell/2.});
+        for i in 1..1800 {
+            ride.elapsed = i as f64;
+            let shot = windowseat::director::decision(&ride, &world);
+            if shot.start > 0.
+                && events["dissolve"].is_null()
+                && windowseat::director::composition(&ride, &world).1.is_some()
+            {
+                events["dissolve"] = json!(shot.start + 0.25);
+            }
+            if i % 187 == 15 {
+                let mut climate = ride.clone();
+                climate.weather = Weather::Auto;
+                let a = windowseat::weather::conditions(&climate);
+                climate.elapsed += 1.;
+                if a != windowseat::weather::conditions(&climate) && events["weather"].is_null() {
+                    events["weather"] = json!(climate.elapsed);
+                }
+            }
+            if !events["weather"].is_null() && !events["dissolve"].is_null() {
+                break;
+            }
+        }
+        println!("{events}");
+        return Ok(());
+    }
+    if arg == "sweep" {
+        sweep(std::env::args().nth(2).unwrap().parse()?);
+        return Ok(());
+    }
+    let dir = Path::new(&arg);
+    let c: Case = serde_json::from_slice(&fs::read(dir.join("manifest.json"))?)?;
+    assert!(c.schema == 1 && c.generation == GENERATION);
+    let [width, height] = c.size;
+    assert!(matches!(c.size, [320, 180] | [480, 270]) && c.fps > 0 && c.frames > 0);
+    let mut ride = Ride {
+        seed: c.seed,
+        region: c.world,
+        camera: c.camera,
+        mode: c.mode,
+        weather: c.weather,
+        minutes: c.minutes,
+        elapsed: c.start,
+        ..Ride::default()
+    };
+    let mut engine = Engine::new(&ride);
+    let mut world = World::new(c.seed, c.world);
+    let mut art = Renderer::new(&ride, c.cache);
+    let on = |name: &str| c.layers.iter().any(|s| s == name);
+    art.layers = Layers {
+        terrain: on("terrain"),
+        water: on("water"),
+        vegetation: on("vegetation"),
+        structures: on("structures"),
+        moving: on("moving"),
+        atmosphere: on("atmosphere"),
+        carriage: on("carriage"),
+    };
+    let mut map = DiagnosticRenderer::default();
+    let mut rgb = Vec::new();
+    let mut last: Vec<u8> = Vec::new();
+    let initial = ride.pose();
+    for tick in 0..c.frames {
+        let t = c.start + tick as f64 / c.fps as f64;
+        engine.advance(&mut ride, t);
+        for &(at, turn, gas) in &c.inputs {
+            if at == tick {
+                ride.steer(turn, gas);
+            }
+        }
+        let pose = if c.freeze == "camera" {
+            initial
+        } else {
+            ride.pose()
+        };
+        let x = pose.point.x;
+        let start = Instant::now();
+        if !c.cache {
+            world = World::new(c.seed, c.world);
+        }
+        world.load(x);
+        let load = start.elapsed().as_micros();
+        let mut row = json!({"tick":tick,"time":t,"x":x,"speed":pose.speed});
+        let mut timing = json!({"load_us":load,"chunks":world.count()});
+        assert!(world.count() <= CACHE_LIMIT);
+        if c.stage == "world" {
+            row["world"] = verify(&mut world, x);
+        } else {
+            let mut sample = ride.clone();
+            if c.freeze == "animation" {
+                sample.elapsed = c.start;
+            }
+            let start = Instant::now();
+            let scene = Scene::sample_at_pose(&mut world, &sample, pose);
+            timing["sample_us"] = json!(start.elapsed().as_micros());
+            row["scene"] = trace(&scene, c.camera);
+            if c.stage == "pixels" || c.stage == "motion" {
+                if c.passes {
+                    art.capture_passes();
+                }
+                let start = Instant::now();
+                art.frame_scene(&ride, &scene, width, height, &mut rgb);
+                timing["draw_us"] = json!(start.elapsed().as_micros());
+                if c.stage == "motion" && !last.is_empty() {
+                    let delta: u64 = rgb
+                        .iter()
+                        .zip(&last)
+                        .map(|(a, b)| u64::from(a.abs_diff(*b)))
+                        .sum();
+                    row["mean_delta"] = json!(delta as f64 / rgb.len() as f64);
+                }
+                row["changed"] = json!(rgb
+                    .chunks_exact(3)
+                    .zip(last.chunks_exact(3))
+                    .filter(|(a, b)| a != b)
+                    .count());
+                last.clone_from(&rgb);
+                png(&dir.join(format!("{tick}.png")), width, height, &rgb)?;
+                if c.passes {
+                    let mut passes = Vec::new();
+                    for (i, (name, bytes)) in art.take_passes().into_iter().enumerate() {
+                        let label = format!("{i:02}-{name}");
+                        png(&dir.join(format!("{tick}-{label}.png")), 480, 270, &bytes)?;
+                        passes.push(label);
+                    }
+                    row["passes"] = json!(passes);
+                    let original = art.layers;
+                    let mut coverage = BTreeMap::new();
+                    for name in &c.layers {
+                        art.layers = original;
+                        match name.as_str() {
+                            "terrain" => art.layers.terrain = false,
+                            "water" => art.layers.water = false,
+                            "vegetation" => art.layers.vegetation = false,
+                            "structures" => art.layers.structures = false,
+                            "moving" => art.layers.moving = false,
+                            "atmosphere" => art.layers.atmosphere = false,
+                            "carriage" => art.layers.carriage = false,
+                            _ => panic!("invalid layer"),
+                        }
+                        art.frame_scene(&ride, &scene, width, height, &mut rgb);
+                        let mut count = 0;
+                        for (pixel, full) in rgb.chunks_exact_mut(3).zip(last.chunks_exact(3)) {
+                            if pixel != full {
+                                count += 1;
+                                pixel.fill(255);
+                            } else {
+                                pixel.fill(0);
+                            }
+                        }
+                        coverage.insert(name, count);
+                        png(&dir.join(format!("{tick}-{name}.png")), width, height, &rgb)?;
+                    }
+                    row["coverage"] = json!(coverage);
+                    art.layers = original;
+                }
+                map.frame(&scene, width, height, &mut rgb);
+                png(&dir.join(format!("{tick}-map.png")), width, height, &rgb)?;
+            }
+        }
+        fs::write(dir.join(format!("{tick}.json")), serde_json::to_vec(&row)?)?;
+        println!("{timing}");
+    }
+    Ok(())
+}

@@ -28,3 +28,6 @@ mod checks;
 
 mod browser;
 pub use browser::*;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod png;

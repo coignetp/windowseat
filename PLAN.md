@@ -11,6 +11,9 @@ at the edge of their attention. Keep it endless, silent by default and
 free of prompts. Every milestone should improve the view or the sound
 from aboard the train.
 
+**Next milestone · [A living landscape](WORLD.md)** starts with a headless
+replay harness and takes the Komorebi bay from first glimpse to last.
+
 ## First delivery · One complete ride to the first stop
 
 Use generation 3, Komorebi, seed 1984, Window, clear weather and a

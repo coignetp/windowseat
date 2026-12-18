@@ -1,3 +1,4 @@
+use crate::art;
 use crate::atmosphere;
 use crate::pixels::Canvas;
 use crate::presets::{Camera, Mode, Region};
@@ -6,7 +7,6 @@ use crate::simulation::Ride;
 use crate::sky::{self, Light};
 use crate::views;
 use crate::world::{smooth, World};
-use crate::art;
 use crate::{landscape, projection};
 
 /// Only interactive input uses wall time. Saved frames and director dissolves
@@ -47,7 +47,9 @@ impl LiveView {
         rgb: &mut Vec<u8>,
     ) -> Scene {
         let scene = self.renderer.sample(ride);
-        let age = self.start.map(|start| now.duration_since(start).as_secs_f64());
+        let age = self
+            .start
+            .map(|start| now.duration_since(start).as_secs_f64());
         if let Some(t) = age.filter(|&t| t < 0.55) {
             if let Some(camera) = self.previous {
                 let mut outgoing = ride.clone();
@@ -56,17 +58,48 @@ impl LiveView {
                 self.source.clone_from(&self.renderer.canvas.pixels);
             }
             self.renderer.compose(ride, &scene);
-            self.renderer.canvas.dissolve_from(&self.source, smooth(t / 0.55) as f32);
+            self.renderer
+                .canvas
+                .dissolve_from(&self.source, smooth(t / 0.55) as f32);
         } else {
             self.start = None;
             self.renderer.compose(ride, &scene);
         }
-        self.renderer.canvas.scale_into(resolution.0, resolution.1, rgb);
+        self.renderer
+            .canvas
+            .scale_into(resolution.0, resolution.1, rgb);
         scene
     }
 }
 
+/// Diagnostic pass selection. Hidden terrain still provides depth.
+#[derive(Clone, Copy)]
+pub struct Layers {
+    pub terrain: bool,
+    pub water: bool,
+    pub vegetation: bool,
+    pub structures: bool,
+    pub moving: bool,
+    pub atmosphere: bool,
+    pub carriage: bool,
+}
+
+impl Layers {
+    pub const ALL: Self = Self {
+        terrain: true,
+        water: true,
+        vegetation: true,
+        structures: true,
+        moving: true,
+        atmosphere: true,
+        carriage: true,
+    };
+}
+
+pub use crate::projection::View;
+
 pub struct Renderer {
+    pub layers: Layers,
     outgoing: Vec<crate::pixels::Color>,
     base: Canvas,
     canvas: Canvas,
@@ -78,6 +111,7 @@ pub struct Renderer {
 impl Renderer {
     pub fn new(ride: &Ride, cache: bool) -> Self {
         Self {
+            layers: Layers::ALL,
             outgoing: Vec::new(),
             base: Canvas::new(),
             canvas: Canvas::new(),
@@ -106,6 +140,16 @@ impl Renderer {
         self.canvas.scale_into(width, height, rgb);
     }
 
+    /// Capture the next composition in draw order, including both sides of
+    /// any Director dissolve. Buffers are unscaled 480×270 RGB.
+    pub fn capture_passes(&mut self) {
+        self.canvas.passes = Some(Vec::new());
+    }
+
+    pub fn take_passes(&mut self) -> Vec<(&'static str, Vec<u8>)> {
+        self.canvas.passes.take().unwrap_or_default()
+    }
+
     fn sample(&mut self, ride: &Ride) -> Scene {
         if ride.seed != self.world.seed || ride.region != self.world.region {
             self.world = World::new(ride.seed, ride.region);
@@ -123,9 +167,11 @@ impl Renderer {
         };
         if let Some((previous, _)) = transition {
             self.draw(scene, previous);
+            self.canvas.checkpoint("outgoing");
             self.outgoing.clone_from(&self.canvas.pixels);
         }
         self.draw(scene, camera);
+        self.canvas.checkpoint("framing");
         if let Some((_, progress)) = transition {
             self.canvas.dissolve_from(&self.outgoing, progress);
         }
@@ -147,30 +193,36 @@ impl Renderer {
         }
         self.canvas.pixels.copy_from_slice(&self.base.pixels);
         let c = &mut self.canvas;
-        if region == Region::Nordlys {
+        if self.layers.atmosphere && region == Region::Nordlys {
             atmosphere::aurora(c, light, seconds, seed);
         }
-        sky::clouds(c, light, seed, seconds);
+        if self.layers.atmosphere {
+            sky::clouds(c, light, seed, seconds);
+        }
+        c.checkpoint("sky");
         let wet = scene.district.water(x);
         let lateral = view.lateral();
         let travel = view.screen_travel(scene.pose.point, scene.origin);
-        sky::waves(c, light, seed, seconds, travel);
+        if self.layers.water {
+            sky::waves(c, light, seed, seconds, travel);
+        }
+        c.checkpoint("waves");
         let coast = if region == Region::Komorebi {
             let proximity = 1.0 - smooth(((x - scene.origin).abs() - 190.0) / 1350.0);
             (proximity * smooth((lateral - 0.7) / 0.3)) as f32
         } else {
             0.0
         };
-        if coast < 1.0 {
+        if self.layers.terrain && coast < 1.0 {
             let ridge_view = scene.origin + lateral * 1650.0 - travel;
             landscape::ridges(c, &scene.district, x, ridge_view, light);
         }
-        if coast > 0.0 {
+        if self.layers.terrain && coast > 0.0 {
             c.layer((0, 85, 480, 90), coast, |c| {
                 art::coast_ridges(c, light, seed, travel, 0);
             });
         }
-        if wet > 0.45 && weather.rain < 0.31 {
+        if self.layers.moving && wet > 0.45 && weather.rain < 0.31 {
             let visibility = smooth((0.31 - f64::from(weather.rain)) / 0.12)
                 * smooth((f64::from(wet) - 0.45) / 0.12)
                 * smooth((0.56 - f64::from(light.night)) / 0.12);
@@ -178,37 +230,71 @@ impl Renderer {
                 art::gulls(c, light, seed, scene.origin + travel, seconds);
             });
         }
-        if region == Region::Cyberpunk {
-            landscape::cyberpunk_flyers(c, scene.district.map.key, scene.origin + travel, seconds, light);
+        if self.layers.moving && region == Region::Cyberpunk {
+            landscape::cyberpunk_flyers(
+                c,
+                scene.district.map.key,
+                scene.origin + travel,
+                seconds,
+                light,
+            );
         }
-        projection::render(c, scene, &view, light);
+        c.checkpoint("horizon");
+        projection::render(c, scene, &view, light, self.layers);
+        c.checkpoint("sprites");
 
-        if region == crate::presets::Region::Cyberpunk && mode == Mode::Train && view.broadside {
+        if self.layers.structures
+            && region == crate::presets::Region::Cyberpunk
+            && mode == Mode::Train
+            && view.broadside
+        {
             landscape::cyberpunk_railway(c, light, seconds, travel);
         }
         if mode == Mode::Train {
             if view.broadside {
-                if camera == Camera::Exterior {
+                if self.layers.structures && camera == Camera::Exterior {
                     if let Some(span) = view.bridge_span(&scene.district) {
                         landscape::bridge(c, span, light, region);
                     }
                 }
-                opposing_train(c, scene, &view, light);
+                if self.layers.moving {
+                    opposing_train(c, scene, &view, light);
+                }
             }
-            if camera == Camera::Exterior {
+            if self.layers.structures && camera == Camera::Exterior {
                 views::side_track(c, scene, &view, light);
                 views::train_body(c, 105, 219, 3, region, light, seed);
             }
-            landscape::poles(c, &scene.catenary_poles, &scene.district, &view, light, camera);
+            if self.layers.structures {
+                landscape::poles(
+                    c,
+                    &scene.catenary_poles,
+                    &scene.district,
+                    &view,
+                    light,
+                    camera,
+                );
+            }
         }
-        atmosphere::precipitation(c, weather, light, scene.district.map.key, seconds);
+        c.checkpoint("railway");
+        if self.layers.atmosphere {
+            atmosphere::precipitation(c, weather, light, scene.district.map.key, seconds);
+        }
+        c.checkpoint("weather");
+        if !self.layers.carriage {
+            return;
+        }
         match (camera, mode) {
             (Camera::Window, Mode::Train) => {
                 art::frame(c, light);
-                atmosphere::glass_rain(c, weather, light, seconds);
+                if self.layers.atmosphere {
+                    atmosphere::glass_rain(c, weather, light, seconds);
+                }
             }
             (Camera::Carriage, Mode::Train) => {
-                atmosphere::glass_rain(c, weather, light, seconds);
+                if self.layers.atmosphere {
+                    atmosphere::glass_rain(c, weather, light, seconds);
+                }
                 views::carriage(c, light, seconds);
             }
             (Camera::Driver, Mode::Train | Mode::Drive) => views::cab(c, light, mode),
@@ -219,7 +305,9 @@ impl Renderer {
 }
 
 fn opposing_train(c: &mut Canvas, scene: &Scene, view: &projection::View, light: Light) {
-    let Some(other) = scene.passing_train else { return };
+    let Some(other) = scene.passing_train else {
+        return;
+    };
     let px = view.track_x(other);
     if (-190..690).contains(&px) {
         views::train_body(

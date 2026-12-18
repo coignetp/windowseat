@@ -4,3 +4,4 @@
 /windowseat-state.json.tmp-*
 /windowseat-*.png
 /review/
+__pycache__/

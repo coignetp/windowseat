@@ -1,0 +1,102 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Windowseat · Route review</title>
+<style>
+body{background:#121c24;color:#edf0df;font:16px system-ui;margin:3vw auto;width:min(94vw,1150px)}
+header,section{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:22px}button,select{background:#28414a;border:none;color:inherit;padding:9px;border-radius:4px}
+canvas{width:49%;image-rendering:pixelated;background:#182933}input{accent-color:#ffc383}#tick{flex:1}
+pre,code{overflow:auto;color:#b9daca;display:block;padding:12px;background:#1a2934}
+#plot{width:100%;height:78px;cursor:crosshair}label{display:flex;gap:8px}pre{max-height:14em}
+</style>
+<header><h1 id="title"></h1><span id="status"></span></header>
+<section><canvas id="art" width="480" height="270"></canvas><canvas id="map" width="480" height="270"></canvas></section>
+<p><canvas id="plot" width="1000" height="78"></canvas></p>
+<section><button id="prev">◀</button><button id="play">Play</button><button id="next">▶</button>
+<input type="range" min="0" value="0" id="tick"><label><input type="checkbox" id="markers">Anchors</label>
+<label id="wipe">Before<input type="range" min="0" max="100" value="50" id="split">After<input type="checkbox" id="diff">Delta</label></section>
+<p id="legend">Amber shows changed pixels. Select an anchor to trace horizontal travel in teal.</p>
+<select id="mask"><option value="">Route map</option></select> <select id="track"></select><pre id="info"></pre>
+<details><summary>Case and replay</summary><code id="cmd"></code><pre id="spec"></pre></details>
+<script>
+const [c,frames,loop,command]=/*DATA*/;
+const $=id=>document.getElementById(id), ctx=id=>$(id).getContext('2d');
+$('title').textContent=c.world+' · '+c.seed+' / '+c.camera+' / '+c.stage+' / freeze '+c.freeze;
+$('spec').textContent=JSON.stringify(c,null,2); $('cmd').textContent=command;
+$('tick').max=frames.length-1;
+$('wipe').style.display=frames[0].base?'flex':'none';
+for(const name of new Set(frames.flatMap(f=>Object.keys(f.masks||{})))) $('mask').add(new Option(/^\d/.test(name)?name:name+' mask',name));
+const keys=new Map();
+for(const f of frames) for(const [k,v] of Object.entries(f.tracks)) keys.set(k,v[0]);
+for(const [k,v] of keys) $('track').add(new Option(v+' '+k,k));
+const metric=f=>f.mean??f.delta;
+const peak=frames.reduce((p,f)=>Math.max(p,metric(f)),1);
+if(c.stage==='motion')$('legend').textContent='Amber shows mean RGB change per channel. Teal tracks the selected anchor.';
+if(c.stage==='world') $('legend').textContent='Left shows banks and scenery. Right shows candidates in teal and rejections in coral.';
+if(c.stage==='scene') $('legend').textContent='Left shows projected anchors. Right shows depth. Select an anchor to follow it in red.';
+if(keys.size===0) $('track').hidden=true;
+if(!frames[0].masks) $('mask').hidden=true;
+const ferry=[...keys].find(([,kind])=>kind==='ferry');
+if(ferry) $('track').value=ferry[0];
+let n=0, timer, version=0;
+function graph(){
+ const p=ctx('plot');p.clearRect(0,0,1000,78);
+ const width=1000/frames.length;
+ frames.forEach((f,i)=>{
+   p.fillStyle='#ffbc78';p.fillRect(i*width,78,width,-68*metric(f)/peak);
+   const v=f.tracks[$('track').value];
+   if(v){p.fillStyle='#59cfc3';p.fillRect(i*width,74-v[1]/480*70,width,3)}
+ });
+ p.fillStyle='white';p.fillRect(n*width,0,2,78);
+}
+function decode(src){const img=new Image();img.src=src;return img.decode().then(()=>img)}
+async function draw(i){
+ n=(i+frames.length)%frames.length;
+ const f=frames[n], serial=++version;
+ $('tick').value=n;graph();
+ $('status').textContent='#'+n+'   '+f.t.toFixed(3)+' s   '+f.x.toFixed(1)+' m   Δ '+f.delta+' px'+(f.mean===undefined?'':'   mean '+f.mean.toFixed(2));
+ const selected=f.tracks[$('track').value];
+ $('info').textContent=JSON.stringify(f.features||{selected:selected&&{kind:selected[0],x:selected[1],y:selected[2],depth:selected[3],velocity:selected.slice(4)},coverage:f.coverage,tracks:f.tracks},null,1);
+ const a=ctx('art'),m=ctx('map');
+ if(!f.art){
+   a.clearRect(0,0,480,270);m.clearRect(0,0,480,270);
+   for(const [x,shore,far,road] of f.banks||[]){
+     const u=240+(x-f.x)*.625;
+     a.fillStyle='#438aa9';a.fillRect(u,250-far/5,11,(far-shore)/5);
+     a.fillStyle='#fec376';a.fillRect(u,250-road/5,11,2);
+     a.fillRect(u,250,11,1)
+   }
+   for(const [x,z,kind] of f.scenery||[]){
+     a.fillStyle=kind.startsWith('WaterBridge')?'#ffd89c':'#b4d6aa';a.fillRect(240+(x-f.x)*.625,250-z/5,2,2);
+   }
+   for(const [,x,z,r] of Object.values(f.features||{})){
+     m.fillStyle=r==='candidate'?'#86dabc':'#e58978';m.fillRect(240+(x-f.x)*.625,250-z/5,3,3)
+   }
+ }else{
+   const [img,map,base]=await Promise.all([decode(f.art),decode(f.masks?.[$("mask").value]||f.map),f.base&&decode(f.base)]);
+   if(serial!==version)return;
+   a.imageSmoothingEnabled=m.imageSmoothingEnabled=false;
+   a.drawImage(img,0,0,480,270);m.drawImage(map,0,0,480,270);
+   if(base){
+     if($('diff').checked){
+       a.globalCompositeOperation='difference';a.drawImage(base,0,0,480,270);a.globalCompositeOperation='source-over'
+     }else{
+       a.save();a.beginPath();a.rect(0,0,4.8*$('split').value,270);a.clip();a.drawImage(base,0,0,480,270);a.restore()
+     }
+   }
+ }
+ for(const [k,[kind,u,v,d]] of Object.entries(f.tracks)){
+   const active=k===$('track').value;
+   if(!f.art||$('markers').checked){
+     a.fillStyle=active?'#ff5266':'#91ffe3';a.fillRect(u-1,v-1,3,3);
+     if(!f.art){m.fillStyle=a.fillStyle;m.fillRect(u,270-d/5,3,3)}
+   }
+ }
+}
+function toggle(){if(timer){clearInterval(timer);timer=null}else timer=setInterval(()=>draw(n+1),1000/c.fps);$('play').textContent=timer?'Pause':'Play'}
+$('tick').oninput=e=>draw(+e.target.value);
+$('prev').onclick=()=>draw(n-1);$('next').onclick=()=>draw(n+1);$('play').onclick=toggle;
+$('plot').onclick=e=>draw(Math.floor(e.offsetX/$('plot').clientWidth*frames.length));
+for(const id of ['mask','markers','split','diff','track'])$(id).oninput=()=>draw(n);
+draw(0);if(loop)toggle();
+</script>

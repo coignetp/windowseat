@@ -7,7 +7,7 @@ use crate::presets::{Camera, Mode, Region};
 use crate::scene::{District, Object, Scene};
 use crate::sky::{Light, HORIZON};
 use crate::sprites::Sprite;
-use crate::world::{Feature, FeatureKind, LandmarkKind};
+use crate::world::{noise, smooth, Feature, FeatureKind, LandmarkKind};
 
 const FOCAL: f64 = 183.0;
 const SIDE_FOCAL: f64 = 560.0;
@@ -162,7 +162,12 @@ impl View {
         self.eye.x + (self.eye.z - z) * self.focal / f64::from(WIDTH / 2)
     }
 
-    pub(crate) fn project(&self, p: Point, altitude: f64) -> Option<(f64, i32, i32, f32)> {
+    pub fn project(&self, p: Point, altitude: f64) -> Option<(f64, i32, i32, f32)> {
+        let (depth, px, py, scale) = self.continuous(p, altitude)?;
+        Some((depth, px.floor() as i32, py.floor() as i32, scale))
+    }
+
+    pub fn continuous(&self, p: Point, altitude: f64) -> Option<(f64, f64, f64, f32)> {
         let dx = p.x - self.eye.x;
         let dz = p.z - self.eye.z;
         let depth = dx * self.cos + dz * self.sin;
@@ -175,8 +180,8 @@ impl View {
         if !(-100.0..f64::from(WIDTH) + 100.0).contains(&px) {
             return None;
         }
-        let y = self.project_height(altitude, depth);
-        Some((depth, px as i32, y, (self.focal / depth) as f32))
+        let y = f64::from(HORIZON) + (self.altitude - altitude) * self.focal / depth;
+        Some((depth, px, y, (self.focal / depth) as f32))
     }
 }
 
@@ -382,21 +387,21 @@ impl GroundColors {
         if z > section.shore {
             return None;
         }
-        let town = station < 355.0
-            || district.landmarks.iter().any(|spot| {
-                matches!(spot.kind, LandmarkKind::Village | LandmarkKind::City)
-                    && (x - spot.x).abs() < spot.radius * 0.76
-            });
+        // Let the paving thin out over several lots at the edge of town.
+        let edge = district.landmarks.iter()
+            .filter(|spot| matches!(spot.kind, LandmarkKind::Village | LandmarkKind::City))
+            .map(|spot| spot.radius * 0.76 - (x - spot.x).abs())
+            .fold(355.0 - station, f64::max);
+        let town = edge > 0.0;
         if town {
             let paved =
                 (z - section.road).abs() < 15.0 || (z - 11.0).abs() < 4.5 && station < 112.0;
             if paved {
                 let slab = x.rem_euclid(2.8) < 0.13 || z.rem_euclid(2.3) < 0.13;
-                return Some(mix(
-                    self.platform,
-                    self.road,
-                    if slab { 0.55 } else { 0.29 + grain * 0.21 },
-                ));
+                let paving = mix(self.platform, self.road,
+                    if slab { 0.55 } else { 0.29 + grain * 0.21 });
+                return Some(mix(mix(self.grass, self.grass_light, grain),
+                    paving, smooth(edge / 68.0) as f32));
             }
         }
         let fields = district
@@ -446,6 +451,8 @@ fn paint_terrain(
     district: &District,
     colors: &GroundColors,
     light: Light,
+    layers: crate::render::Layers,
+    seconds: f64,
 ) {
     c.begin_terrain();
     let mut ceiling = [HEIGHT; WIDTH as usize];
@@ -504,16 +511,49 @@ fn paint_terrain(
             });
             // Only exposed water retains the sky backdrop. Opaque terrain and
             // the subsequent depth-tested sprite pass mask these reflections.
-            if color.is_none() && district.region == Region::Cyberpunk {
-                let band = hash(district.map.key ^ (point.x / 7.).floor() as i64 as u64);
-                if band % 5 == 0 && point.z.rem_euclid(5.) < 3.6 {
-                    let tint = [0xf04e9c,0xb778e8,0xffb255][(band % 3) as usize];
+            if layers.water && color.is_none() {
+                let edge = (point.z - section.shore).min(section.opposite - point.z);
+                let (shade, extent) = match district.region {
+                    Region::Komorebi => (colors.grass, 28.0),
+                    Region::Nordlys => (light.deep, 84.0),
+                    Region::Alpine => (light.horizon, 60.0),
+                    Region::Cyberpunk => (light.dusk, 42.0),
+                };
+                let shadow = (1.0 - smooth(edge / extent)) as f32;
+                for y in row..*end {
+                    c.blend(column as i32, y, shade, 0.26 * shadow);
+                }
+            }
+            if layers.water && color.is_none() && district.region != Region::Komorebi {
+                // Reflection bands use world coordinates. Phase varies by source
+                // so even at a stop they never blink in unison.
+                let cell = (point.x / 7.0).floor() as i64;
+                let key = hash(district.map.key ^ cell as u64);
+                let phase = seconds * 0.83 + point.z * 0.53 + f64::from(unit(key)) * 6.0;
+                let glint = (0.62 + 0.38 * phase.sin()) as f32;
+                let (tint, intensity) = match district.region {
+                    Region::Cyberpunk if key % 5 == 0 => (
+                        rgb([0xf04e9c, 0xb778e8, 0xffb255][(key % 3) as usize]),
+                        0.13 + light.night * 0.32,
+                    ),
+                    Region::Nordlys if key % 11 == 0 => (
+                        rgb(0xffbe78),
+                        light.night * 0.45 * smooth((point.z - section.shore)
+                            / (section.opposite - section.shore)) as f32,
+                    ),
+                    Region::Alpine => {
+                        let shadow = noise(district.map.key, point.x / 130.0) as f32;
+                        (mix(light.deep, light.horizon, shadow), 0.17)
+                    }
+                    _ => (light.water, 0.0),
+                };
+                if intensity > 0.0 {
                     for y in row..*end {
-                        c.blend(column as i32,y,rgb(tint),0.13+light.night*0.32);
+                        c.blend(column as i32, y, tint, intensity * glint);
                     }
                 }
             }
-            c.terrain_column(column as i32, row, *end, depth as f32, color);
+            c.terrain_column(column as i32, row, *end, depth as f32, color.map(|v| if layers.terrain { v } else { rgb(0x15151c) }));
             *end = row;
         }
         // Resolve thin road and platform markings even with a distant lens.
@@ -539,17 +579,39 @@ pub fn render(
     scene: &Scene,
     view: &View,
     light: Light,
+    layers: crate::render::Layers,
 ) {
     let colors = GroundColors::new(scene.district.region, light, scene.weather);
-    paint_terrain(c, view, &scene.district, &colors, light);
+    paint_terrain(c, view, &scene.district, &colors, light, layers, scene.seconds);
 
+    c.checkpoint("terrain");
     let mut objects = Vec::new();
     for placed in &scene.objects {
+        let enabled = match placed.object {
+            Object::Feature(f, _) => match f.kind {
+                FeatureKind::Tree | FeatureKind::Grass => layers.vegetation,
+                FeatureKind::Boat | FeatureKind::Car | FeatureKind::Person => layers.moving,
+                _ => layers.structures,
+            },
+            Object::Verge(_) => layers.vegetation,
+            Object::Ferry(..) | Object::Attachment(_) => layers.moving,
+            _ => layers.structures,
+        };
+        if !enabled { continue; }
         if let Some((depth, x, y, scale)) = view.project(placed.point, placed.altitude) {
             objects.push((depth, x, y, scale, placed.point, placed.object));
         }
     }
     objects.sort_by(|a, b| b.0.total_cmp(&a.0));
+    if layers.water {
+        for &(_, x, y, scale, _, object) in &objects {
+            if let Object::Ferry(direction, key) = object {
+                let size = (scale * 1.12).clamp(0.15, 2.5);
+                Sprite::new(x, y, size).reflection(c, direction, light, key, scene.seconds);
+            }
+        }
+    }
+    c.checkpoint("reflections");
     for (depth, x, y, scale, point, object) in objects {
         c.sprite_depth(Some(depth as f32));
         let mut local_light = light;
@@ -600,9 +662,9 @@ pub fn render(
                     }
                 }
             }
-            Object::Ferry(direction, key) => {
-                let size = (scale * 0.9).clamp(0.15, 2.5);
-                Sprite::new(x, y, size).ferry(c, direction, local_light, key);
+            Object::Ferry(direction, _) => {
+                let size = (scale * 1.12).clamp(0.15, 2.5);
+                Sprite::new(x, y, size).ferry(c, direction, local_light);
             }
             Object::Station(index) => {
                 let name = &scene.stations[index].name;
@@ -649,7 +711,14 @@ pub fn render(
             Object::Verge(key) => {
                 let size = (scale * 0.10).min(2.2);
                 if size >= 0.18 {
-                    Sprite::new(x, y, size).verge(c, local_light, scene.district.region, key);
+                    let gust = crate::animation::breeze(scene.seconds, point.x);
+                    let local = (scene.seconds * 1.7 + f64::from(unit(key)) * 6.0).sin();
+                    let bend = (gust + local * 0.35) * (1.2 + f64::from(scene.weather.wind));
+                    if (scene.district.map.section(point.x).shore - point.z).abs() < 5.0 {
+                        Sprite::new(x, y, size * 1.6).reeds(c, local_light, key, bend);
+                    } else {
+                        Sprite::new(x, y, size).verge(c, local_light, scene.district.region, key, bend);
+                    }
                 }
             }
             Object::Buoy(red) => {

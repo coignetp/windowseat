@@ -65,8 +65,19 @@ pub fn ferry(context: &AnimationContext, direction: i32) -> FerryPose {
     let (position, velocity) = (TAU * context.loop_phase(TAU / 0.009, 0.0)).sin_cos();
     FerryPose {
         x: context.anchor.x - f64::from(direction) * position * 175.0,
-        direction: if velocity < 0.0 { -direction } else { direction },
+        direction: if velocity < 0.0 { direction } else { -direction },
     }
+}
+
+pub fn shuttle(bridge: f64, key: u64, seconds: f64) -> (f64, i32) {
+    let (progress, speed) = (seconds * 0.021 + TAU * f64::from(unit(key))).sin_cos();
+    (bridge - 118.0 + progress * 74.0, if speed < 0.0 { -1 } else { 1 })
+}
+
+// A broad gust passes along the platform. Local stems respond at slightly
+// different phases while their roots stay fixed.
+pub fn breeze(seconds: f64, x: f64) -> f64 {
+    (TAU * (seconds / 11.25 - x / 140.0)).sin()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -125,7 +136,8 @@ pub fn station_flag(context: &AnimationContext) -> [f64; 4] {
     let offset = context.object_phase(FLAG_KEY);
     let wave = context.loop_phase(1.25, offset);
     let gust = context.loop_phase(11.25, offset);
-    let pulse = eased_window(gust, 0.18, 0.73, 0.19);
+    let pulse = eased_window(gust, 0.18, 0.73, 0.19)
+        * (0.85 + 0.15 * breeze(context.seconds, context.anchor.x));
     let storm = f64::from(context.weather.storm);
     let rain = f64::from(context.weather.rain);
     let amplitude = (0.8 + (0.9 + storm * 2.8) * pulse) * (1.0 - rain * 0.45);

@@ -221,7 +221,7 @@ fn benchmark_projection_per_camera() {
         let light = view.lighting(scene.light);
         let mut canvas = Canvas::new();
         measure(&format!("projection {camera} 960x540"), 1, |_| {
-            projection::render(&mut canvas, &scene, &view, light);
+            projection::render(&mut canvas, &scene, &view, light, crate::render::Layers::ALL);
             black_box(&canvas);
         });
     }
@@ -298,5 +298,29 @@ fn bay_replays_after_advancing_resuming_and_revisiting() {
         ride = serde_json::from_str(&saved).unwrap();
         assert!(frame(&mut renderer, &ride) == direct, "revisit {camera}");
         assert!(frame(&mut Renderer::new(&ride, true), &ride) == direct, "resume {camera}");
+    }
+}
+
+#[test]
+fn near_bank_leaves_water_visible_on_both_sides_of_the_passing_train() {
+    // Komorebi 6 was the most obstructed coastal opening in the seed sweep.
+    let mut ride = Ride {
+        seed: 6,
+        weather: Weather::Clear,
+        minutes: 540.0,
+        ..Ride::default()
+    };
+    let mut renderer = Renderer::new(&ride, true);
+    let mut full = Vec::new();
+    let mut dry = Vec::new();
+    for at in [420.6, 428.6] {
+        ride.elapsed = at;
+        renderer.layers.water = true;
+        renderer.frame(&ride, 320, 180, &mut full);
+        renderer.layers.water = false;
+        renderer.frame(&ride, 320, 180, &mut dry);
+        let water = full.chunks_exact(3).zip(dry.chunks_exact(3))
+            .filter(|(a, b)| a != b).count();
+        assert!(water >= 288, "seed 6 at {at}s left only {water} water pixels");
     }
 }

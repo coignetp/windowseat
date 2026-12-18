@@ -260,3 +260,59 @@ The native sample used an 80×24 pseudo-terminal with 640×384 pixels.
 Chrome used the built 480×270 canvas. These brief software measurements
 leave the physical display, sustained playback and audio checks open.
 See [ride pacing](CONTRIBUTING.md#ride-pacing) for reproduction steps.
+
+## Living landscape
+
+Generation 3 retains its route, station schedule, persisted state and base
+feature keys. Additional decorative reeds and a shuttle at Komorebi bridges
+change the visible scene. Ferry facing follows longitudinal velocity. The
+wake and hull reflection are restricted to exposed water before foreground
+sprites draw. Paving tapers near settlement edges. The water picks up
+different colors along Alpine slopes, Nordlys shores and Cyberpunk canals.
+All 32 matched reference PNGs changed relative to the pre-work capture.
+
+### What was checked
+
+- 115 active Rust tests passed. The eight ignored release checks passed
+  separately, as did the extended terrain sweep. Installation, PTY smoke,
+  a simulated 1,800-second Director ride, the WASM build and the Node
+  built-viewer test passed. Chrome rendered the offline inspector headlessly and exercised frame stepping,
+  pass selection and shuttle tracking.
+- Five Python tests covered the two reference seeds in all four regions,
+  cache parity, direct seek, 30 and 60 Hz shared ticks, both freeze modes,
+  steering replay and intentional failures. Displaced anchor, flash and
+  missing PNG were each localized to tick 1. The 100-seed sweep verified
+  400 routes with 12 samples per route and cache eviction.
+- The first visibility sweep found five routes with fewer than 288 exposed
+  water pixels across all 13 one-second samples. Lowering the decorative
+  bank gradually around Komorebi and Alpine bridges and lakes removed those
+  five sustained obstructions. The final 31-second sweep measured 400 routes
+  and found an opening in every route. The longest obstruction was 13 samples
+  in Cyberpunk seed 31. Komorebi seed 6 dropped from 13 samples to two, with
+  the opposing train passing through that brief obstruction. The regression
+  checks both sides of the crossing.
+- The existing sequence reviewer produced 160 sequences and 295 route
+  event frames. Its tile threshold flagged 1,043 of 1,760 pairs. Those
+  pairs include large time steps, passing objects and cuts. They remain
+  advisory and have not all been visually classified.
+- Captured both Komorebi openings in Window and Landscape at 30 Hz
+  for 2,968 frames. The first course hid most of the hull behind the bank.
+  Moving the shuttle farther across the channel exposed it at 410.741 s.
+  A regression fixture checks visible pixels with and without a foreground
+  roof. In the 1985 Landscape sequence the passing train obscures the boat
+  and it reappears to the left of the bridge. The four largest mean RGB changes
+  in their respective clips all show the passing train. The peak values
+  range from 3.29 to 4.32 per channel on a 255-point scale.
+
+### Local timing
+
+On the development Mac (Darwin arm64, release build), a 60-frame 320×180
+Komorebi Window motion capture took 0.651 s including PNGs and HTML after
+the build. Median sampling was 203 µs, p95 was 217 µs. Median drawing was
+3.186 ms, p95 was 3.259 ms and the slowest draw was 3.559 ms. The chunk
+cache peaked at nine. A cold replay matched exactly.
+
+These measurements exclude terminal flush, browser presentation and display
+refresh. Full unattended native and browser pacing sessions, long-run memory
+measurements and a second person's comfort review through two legs of every
+route remain outstanding. Headless Chrome could not attach to a display link.

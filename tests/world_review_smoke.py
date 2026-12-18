@@ -1,0 +1,192 @@
+"""Verify stage isolation, replay and failure localization against production Rust."""
+import sys
+import subprocess
+from pathlib import Path
+import tempfile
+import unittest
+from types import SimpleNamespace
+import shutil
+import struct
+import zlib
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import world_review as review
+from review_png import png_chunk, PNG_SIGNATURE
+
+
+def case(name="bay", **options):
+    defaults = dict(
+        case=name,
+        seed=1984,
+        world="komorebi",
+        fps=30,
+        seconds=0.1,
+        layers=",".join(review.LAYERS),
+        freeze="none",
+        cold=False,
+        passes=False,
+        minutes=540,
+        weather=None,
+        camera=None,
+        around=None,
+        size="320x180",
+        stage="pixels",
+    )
+    return review.resolve(SimpleNamespace(**{**defaults, **options}))
+
+
+class Review(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        subprocess.run(
+            ["cargo", "build", "--release", "--locked", "--example", "world_review"],
+            cwd=review.ROOT,
+            check=True,
+        )
+        review.BASE.mkdir(exist_ok=True, parents=True)
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(dir=review.BASE)
+        self.root = Path(self.temp.name)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_matrix(self):
+        for name in review.load(review.ROOT / "tests/water_pins.json"):
+            world, seed = name.split("-")
+            for event in ("bay", "station", "dissolve", "weather"):
+                with self.subTest(route=name, event=event):
+                    c = case(event, world=world, seed=int(seed))
+                    root = self.root / (name + event)
+                    warm = review.capture(c, root / "warm")
+                    cold = review.capture(dict(c, cache=False), root / "cold")
+                    try:
+                        review.compare(warm, cold)
+                    except Exception:
+                        shutil.copytree(
+                            root,
+                            review.BASE / "failures" / root.name,
+                            dirs_exist_ok=True,
+                        )
+                        raise
+                    for i in range(c["frames"]):
+                        for ext in (".png", "-map.png", ".json"):
+                            file = f"{i}{ext}"
+                            self.assertEqual(
+                                (warm / file).read_bytes(), (cold / file).read_bytes()
+                            )
+                    scene = review.load(warm / "1.json")["scene"]
+                    if event == "dissolve":
+                        self.assertIsNotNone(scene["camera"][1])
+                    if event == "weather":
+                        self.assertNotEqual(
+                            scene["weather"],
+                            review.load(warm / "0.json")["scene"]["weather"],
+                        )
+                    if event == "station":
+                        self.assertEqual(review.load(warm / "1.json")["speed"], 0)
+                    shutil.rmtree(root)
+
+    def test_rates_and_direct_seek(self):
+        c = case(seconds=0.2, passes=True)
+        normal = review.capture(c, self.root / "30")
+        fast = review.capture(dict(c, fps=60, frames=12), self.root / "60")
+        seek = review.capture(
+            dict(c, start=c["start"] + 3 / 30, frames=1), self.root / "seek"
+        )
+        for i in range(6):
+            self.assertEqual(
+                (normal / f"{i}.png").read_bytes(), (fast / f"{2*i}.png").read_bytes()
+            )
+        self.assertEqual((normal / "3.png").read_bytes(), (seek / "0.png").read_bytes())
+        self.assertGreater(review.load(normal / "3.json")["coverage"]["water"], 0)
+
+    def test_passes(self):
+        for name in ("bay", "dissolve"):
+            c = case(name, seconds=1 / 30, size="480x270", stage="motion")
+            ordinary = review.capture(c, self.root / (name + "-ordinary"))
+            out = review.capture(dict(c, passes=True), self.root / name)
+            self.assertEqual(
+                (ordinary / "0.png").read_bytes(), (out / "0.png").read_bytes()
+            )
+            passes = review.load(out / "0.json")["passes"]
+            self.assertEqual(passes[0], "00-sky")
+            self.assertIn("03-terrain", passes)
+            if name == "dissolve":
+                self.assertIn("08-outgoing", passes)
+            else:
+                self.assertEqual(
+                    (out / "0-08-framing.png").read_bytes(),
+                    (out / "0.png").read_bytes(),
+                )
+            review.compare(
+                out,
+                review.capture(dict(c, passes=True), self.root / (name + "-repeat")),
+            )
+
+    def test_replay_and_failures(self):
+        c = case()
+        base = review.capture(c, self.root / "base")
+        exact = review.capture(review.load(base / "manifest.json"), self.root / "exact")
+        review.compare(base, exact)
+        for error in ("anchor", "flash", "missing"):
+            edit = self.root / error
+            shutil.copytree(base, edit)
+            if error == "anchor":
+                data = review.load(edit / "1.json")
+                next(iter(data["scene"]["tracks"].values()))["xyz"][0] += 1
+                review.save(edit / "1.json", data)
+            elif error == "flash":
+                (edit / "1.png").write_bytes(
+                    PNG_SIGNATURE
+                    + png_chunk(
+                        b"IHDR", struct.pack(">IIBBBBB", 320, 180, 8, 2, 0, 0, 0)
+                    )
+                    + png_chunk(b"IDAT", zlib.compress((b"\x00" + b"\xff" * 960) * 180))
+                    + png_chunk(b"IEND", b"")
+                )
+            else:
+                (edit / "1.png").unlink()
+            with self.assertRaises(ValueError):
+                review.compare(base, edit)
+            failure = review.load(edit / "failure.json")
+            self.assertEqual(failure["tick"], 1)
+            self.assertIn(
+                {"anchor": "scene.tracks", "flash": "pixels", "missing": "1.png"}[
+                    error
+                ],
+                failure["reason"],
+            )
+            replay = review.capture(failure["case"], self.root / (error + "-replay"))
+            review.compare(base, replay)
+        with self.assertRaises(ValueError):
+            review.capture(dict(c, generation=99), self.root / "future")
+
+    def test_stages(self):
+        for stage in ("world", "scene"):
+            out = review.capture(case(stage=stage), self.root / stage)
+            self.assertFalse(list(out.glob("*.png")))
+            self.assertIn(stage, review.load(out / "0.json"))
+        for freeze in ("camera", "animation"):
+            out = review.capture(case(freeze=freeze), self.root / freeze)
+            rows = [review.load(out / f"{i}.json") for i in (0, 2)]
+            self.assertEqual(rows[0]["x"] == rows[1]["x"], freeze == "camera")
+
+            def ferry(row):
+                return next(
+                    v["xyz"]
+                    for v in row["scene"]["tracks"].values()
+                    if v["kind"] == "ferry"
+                )
+
+            self.assertEqual(ferry(rows[0]) == ferry(rows[1]), freeze == "animation")
+        helm = case("helm", seconds=0.6)
+        review.compare(
+            review.capture(helm, self.root / "helm"),
+            review.capture(helm, self.root / "again"),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

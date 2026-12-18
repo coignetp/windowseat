@@ -4,6 +4,72 @@ Build with `cargo build --release --locked` and run `cargo test --locked`.
 Run `bash tests/release.sh` to exercise installation and the native terminal.
 Keep captures under `target/plan-review/`.
 
+## Isolated world review
+
+Run these commands from the repository root. The runner builds the release
+example once per invocation and uses a single process for the entire clip.
+It writes a fresh directory under `target/plan-review/` and prints its path.
+
+```sh
+python3 scripts/world_review.py run bay --stage motion --passes --loop
+python3 scripts/world_review.py run bay --stage world --seconds .1
+python3 scripts/world_review.py run bay --stage scene --freeze camera
+python3 scripts/world_review.py run station --world nordlys --seed 1985 --minutes 1200
+python3 scripts/world_review.py run helm --camera landscape --fps 60
+python3 scripts/world_review.py run quiet --around 255 --world komorebi --seed 27
+python3 tests/world_review_smoke.py
+python3 scripts/world_review.py sweep --count 100
+```
+
+Open `index.html` directly in a browser. The report embeds the frames.
+Step, scrub or click a spike. Select a feature to inspect its projected
+position on the 480×270 internal canvas, depth in meters and world velocity
+in meters per second. The map and artwork share one scene. World cases
+show candidate sites and banks. Scene cases show position and depth.
+Motion cases rank adjacent pairs by mean absolute RGB change in
+`motion.json`. Large changes can come from foreground trains or cuts.
+
+Use `--layers terrain,water` to narrow the draw list, `--freeze animation`
+to advance the camera at fixed world time, or `--cold` to rebuild chunks
+and bypass the sky cache on every tick. Hidden ground retains depth.
+`--passes` records unscaled 480×270 buffers in draw order, including both
+sides of a Director dissolve. Numbered entries in the map menu show the
+intermediate buffers. It also renders once more per selected layer and highlights every
+output pixel affected by omitting it. Masks can overlap. They include
+blending and occlusion effects. Use short clips to bound report size.
+
+Cases live in [world_cases.json](tests/world_cases.json). The runner resolves
+journey events before capture. `--minutes` sets the starting clock in minutes
+after midnight. `--around` centers the clip at an absolute journey second.
+The recorded inputs are triples of tick, steering change and throttle change.
+
+```sh
+python3 scripts/world_review.py run bay --output target/plan-review/a
+# Make a change, then rebuild and replay the recorded ticks.
+python3 scripts/world_review.py replay target/plan-review/a/manifest.json --output target/plan-review/b
+python3 scripts/world_review.py compare target/plan-review/a target/plan-review/b
+```
+
+The comparison updates the second report with a wipe and pixel difference
+view. A mismatch returns a failure status and saves the earliest divergent
+tick in `failure.json`. Pass that file to `replay` to run the original
+inputs on the current checkout. Retain the old capture for comparison.
+Replay does not restore source code or intentionally corrupted artifacts.
+Cache mode may differ. Other manifest fields must agree.
+
+The sweep runs seeds starting at zero across all regions. Inspect
+`ranking.json` for busy and sparse samples, repeated kinds, occupied
+foreground bins and projection rounding error. The first lake or bridge
+within 32 legs gets 31 one-second samples. Fewer than 288 changed pixels
+when water is omitted at 320×180 counts as obstructed for ranking. That
+is a proxy for visibility, including occlusion by passing trains. A null
+opening means there was no suitable landmark. Use the reported seed,
+world and time with `run quiet --around` to inspect any result.
+`summary.json` in a clip separates chunk loading, sampling and drawing in
+microseconds. The five-second iteration target applies to 60 warm 320×180
+frames including report generation with masks off. See [ride pacing](#ride-pacing)
+for end-to-end measurements.
+
 ## Registering a world or camera
 
 Add a variant, CLI spelling and unused consecutive browser ID in

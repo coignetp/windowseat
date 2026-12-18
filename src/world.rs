@@ -8,7 +8,7 @@ use std::hash::BuildHasher;
 
 pub const GENERATION: u32 = 3;
 pub const BRIDGE_RAIL_HEIGHT: f64 = 1.6;
-pub(crate) const CHUNK: f64 = 768.0;
+pub const CHUNK: f64 = 768.0;
 const CACHE_RADIUS: i64 = 4;
 pub const CACHE_LIMIT: usize = (CACHE_RADIUS * 2 + 1) as usize;
 
@@ -361,6 +361,29 @@ impl World {
                     kind: SceneryKind::Verge(key ^ 18),
                 },
             ]);
+        }
+
+        // Narrow strips of reeds occupy sheltered bends. Absolute cells keep
+        // the clusters stable as the scene crosses the chunk boundary.
+        if self.region != Region::Cyberpunk {
+            let center = (position.x / 48.0).floor() as i64;
+            for cell in center - 29..=center + 29 {
+                let key = hash(map.key ^ 0xd7b0_8b53_110e_8e47 ^ cell as u64);
+                let x = cell as f64 * 48.0 + f64::from(unit(key)) * 28.0;
+                let shelter = noise(map.key ^ 0x2698, x / 260.0);
+                if f64::from(unit(key ^ 12)) > 0.18 + 0.55 * shelter {
+                    continue;
+                }
+                for i in 0..4 {
+                    let id = hash(key ^ (i + 47)) | 1;
+                    let x = x + i as f64 * 4.0 + f64::from(unit(id)) * 1.5;
+                    let z = map.section(x).shore - 3.0 - f64::from(unit(id ^ 53)) * 1.8;
+                    objects.push(Scenery {
+                        point: Point { x, z },
+                        kind: SceneryKind::Verge(id),
+                    });
+                }
+            }
         }
 
         let col = (position.x / 12.0).floor() as i64;
