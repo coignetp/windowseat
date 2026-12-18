@@ -1,6 +1,7 @@
 """Verify stage isolation, replay and failure localization against production Rust."""
-import sys
+import json
 import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -101,6 +102,48 @@ class Review(unittest.TestCase):
             )
         self.assertEqual((normal / "3.png").read_bytes(), (seek / "0.png").read_bytes())
         self.assertGreater(review.load(normal / "3.json")["coverage"]["water"], 0)
+
+    def test_sweep_obstruction_replay_has_two_views_and_region_report(self):
+        ranking = self.root / "ranking.json"
+        ranking.write_text(
+            json.dumps(
+                [
+                    {
+                        "world": "cyberpunk",
+                        "seed": 31,
+                        "opening": {
+                            "blocked_samples": 13,
+                            "blocked_start": 2375.952,
+                            "blocked_end": 2388.952,
+                            "sample_seconds": 1,
+                        },
+                    }
+                ]
+            )
+        )
+        root = self.root / "obstruction"
+        review.replay_sweep(ranking, "cyberpunk", 31, root)
+        for camera in ("window", "landscape"):
+            bundle = root / camera
+            manifest = review.load(bundle / "manifest.json")
+            self.assertEqual(
+                (manifest["seed"], manifest["world"], manifest["fps"]),
+                (31, "cyberpunk", 1),
+            )
+            obstruction = review.load(bundle / "obstruction.json")
+            self.assertEqual(obstruction["sweep_interval"], [2375.952, 2388.952])
+            self.assertEqual(len(obstruction["frames"]), 16)
+            frame = obstruction["frames"][1]
+            self.assertEqual(len(frame["water_by_screen_region"]), 9)
+            self.assertIn("train_x", frame)
+            self.assertIn("nearby_water_landmarks", frame)
+            self.assertIn("nearby_water_anchors", frame)
+            self.assertTrue((bundle / "index.html").exists())
+            if camera == "window":
+                replay = [review.load(bundle / f"{i}.json") for i in range(16)]
+                self.assertTrue(
+                    all(replay[i]["coverage"]["water"] < 288 for i in range(1, 14))
+                )
 
     def test_passes(self):
         for name in ("bay", "dissolve"):

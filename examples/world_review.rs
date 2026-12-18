@@ -13,6 +13,8 @@ use windowseat::{
     world::{FeatureKind, World, CACHE_LIMIT, CHUNK, GENERATION},
 };
 
+const WATER_VISIBILITY_LIMIT: usize = 288;
+
 #[derive(Deserialize)]
 struct Case {
     schema: u32,
@@ -158,9 +160,23 @@ fn trace(scene: &Scene, camera: Camera) -> Value {
             );
         }
     }
+    let landmarks: Vec<_> = scene
+        .district
+        .landmarks
+        .iter()
+        .map(|spot| {
+            json!({
+                "kind": spot.kind.name(),
+                "x": spot.x,
+                "radius": spot.radius,
+                "distance": (spot.x - scene.pose.point.x).abs()
+            })
+        })
+        .collect();
     json!({
         "tracks":tracks,"camera":scene.director,"active":active,
         "weather":format!("{:?}",scene.weather),"light":[scene.light.horizon,scene.light.water],
+        "train_x":scene.pose.point.x,"landmarks":landmarks,
         "pose":format!("{:?}",scene.pose)
     })
 }
@@ -174,6 +190,7 @@ fn opening(world: &mut World) -> Value {
     let mut ride = Ride {
         seed,
         region,
+        camera: Camera::Window,
         minutes: 540.,
         weather: Weather::Clear,
         ..Ride::default()
@@ -208,7 +225,7 @@ fn opening(world: &mut World) -> Value {
             .filter(|(a, b)| a != b)
             .count();
         counts.push(count);
-        if count < 288 {
+        if count < WATER_VISIBILITY_LIMIT {
             if streak == 0 {
                 streak_start = offset;
             }
@@ -221,7 +238,9 @@ fn opening(world: &mut World) -> Value {
             streak = 0;
         }
     }
-    json!({"at":center,"blocked_samples":longest,"blocked_start":center+f64::from(longest_start),"blocked_end":center+f64::from(longest_start+longest),"sample_seconds":1,"water_pixels":counts})
+    json!({"at":center,"camera":"window","threshold_pixels":WATER_VISIBILITY_LIMIT,
+        "blocked_samples":longest,"blocked_start":center+f64::from(longest_start),
+        "blocked_end":center+f64::from(longest_start+longest),"sample_seconds":1,"water_pixels":counts})
 }
 
 fn sweep(n: u64) {

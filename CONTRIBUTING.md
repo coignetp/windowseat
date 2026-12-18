@@ -56,15 +56,35 @@ tick in `failure.json`. Pass that file to `replay` to run the original
 inputs on the current checkout. Retain the old capture for comparison.
 Replay does not restore source code or intentionally corrupted artifacts.
 Cache mode may differ. Other manifest fields must agree.
+Motion reports include basic labels for camera changes, weather changes and
+watercraft crossing the view; unclassified peaks remain linked to their
+frame pair for review.
 
-The sweep runs seeds starting at zero across all regions. Inspect
+The sweep runs seeds starting at zero across all regions. Its water opening
+threshold uses the Window camera at 320×180 and counts changed pixels when
+the water layer is omitted. Inspect
 `ranking.json` for busy and sparse samples, repeated kinds, occupied
 foreground bins and projection rounding error. The first lake or bridge
 within 32 legs gets 31 one-second samples. Fewer than 288 changed pixels
-when water is omitted at 320×180 counts as obstructed for ranking. That
-is a proxy for visibility, including occlusion by passing trains. A null
+counts as obstructed for ranking. That is a proxy for visibility, including
+occlusion by passing trains. A null
 opening means there was no suitable landmark. Use the reported seed,
 world and time with `run quiet --around` to inspect any result.
+
+For a ranked water obstruction, replay its exact interval in Window and
+Landscape from one report bundle:
+
+```sh
+python3 scripts/world_review.py replay-sweep target/plan-review/sweep/ranking.json \
+  --world cyberpunk --seed 31 --output target/plan-review/cyberpunk-31
+```
+
+Each camera report includes the water visibility mask, a 3×3 screen-region
+pixel count, train position, nearby bridge or lake landmarks, and projected
+waterborne anchors. The JSON sidecar records the sweep interval and one
+second of context on either side. Use the map and layer masks to decide
+whether the cause is a train, bridge, bank or camera framing; the pixel
+threshold still does not make that judgment automatically.
 `summary.json` in a clip separates chunk loading, sampling and drawing in
 microseconds. The five-second iteration target applies to 60 warm 320×180
 frames including report generation with masks off. See [ride pacing](#ride-pacing)

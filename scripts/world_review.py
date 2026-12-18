@@ -157,9 +157,63 @@ def report(out, case, before=None, loop=False):
                     *[round(x, 3) for x in v3],
                 ]
         previous = tracks
+        scene = row.get("scene", {})
         item = dict(
-            t=row["time"], x=row["x"], delta=row.get("changed", 0), tracks=visible
+            t=row["time"],
+            x=row["x"],
+            delta=row.get("changed", 0),
+            tracks=visible,
+            camera=scene.get("camera"),
+            weather=scene.get("weather"),
         )
+        if "water" in row.get("coverage", {}) and case["size"] == [320, 180]:
+            mask = read_frame(out / f"{i}-water.png")
+            regions = {}
+            for gy in range(3):
+                for gx in range(3):
+                    count = 0
+                    for y in range(gy * 60, (gy + 1) * 60):
+                        for x in range(gx * 320 // 3, (gx + 1) * 320 // 3):
+                            pixel = (y * 320 + x) * 3
+                            count += any(mask[pixel : pixel + 3])
+                    regions[f"{gy},{gx}"] = count
+            anchors = []
+            for key, point in tracks.items():
+                u, v = point["uv"]
+                if (
+                    point["kind"] in ("boat", "ferry", "buoy", "span", "post")
+                    and 0 <= u < 480
+                    and 0 <= v < 270
+                ):
+                    anchors.append(
+                        dict(
+                            key=key,
+                            kind=point["kind"],
+                            world=point["xyz"],
+                            screen=[round(u, 2), round(v, 2)],
+                            depth=round(point["depth"], 2),
+                            distance=round(
+                                abs(point["xyz"][0] - scene.get("train_x", row["x"])),
+                                2,
+                            ),
+                        )
+                    )
+            anchors.sort(key=lambda anchor: anchor["distance"])
+            landmarks = sorted(
+                [
+                    spot
+                    for spot in scene.get("landmarks", [])
+                    if spot["kind"] in ("bridge", "lake")
+                ],
+                key=lambda spot: spot["distance"],
+            )
+            item["opening"] = dict(
+                water_pixels=sum(regions.values()),
+                water_by_screen_region=regions,
+                train_x=scene.get("train_x", row["x"]),
+                nearby_water_anchors=anchors[:12],
+                nearby_water_landmarks=landmarks[:3],
+            )
         if case["stage"] == "motion":
             item["mean"] = row.get("mean_delta", 0)
         if "world" in row:
@@ -192,11 +246,24 @@ def report(out, case, before=None, loop=False):
         save(
             out / "motion.json",
             [
-                dict(start=i - 1, end=i, seconds=data[i]["t"], mean=data[i]["mean"])
+                dict(
+                    start=i - 1,
+                    end=i,
+                    seconds=data[i]["t"],
+                    mean=data[i]["mean"],
+                    expected_events=motion_events(data[i - 1], data[i]),
+                )
                 for i in peaks
             ],
         )
     template = (ROOT / "scripts/world_report.html").read_text()
+    opening_frames = [
+        {"time": frame["t"], **frame["opening"]}
+        for frame in data
+        if "opening" in frame
+    ]
+    if opening_frames:
+        save(out / "obstruction-frames.json", opening_frames)
     payload = json.dumps(
         [
             case,
@@ -349,12 +416,90 @@ def sweep(count, path):
     print(out, len(rows), "routes verified")
 
 
+def motion_events(previous, current):
+    """Label common intentional sources of large frame changes."""
+    events = []
+    if previous.get("camera") != current.get("camera"):
+        events.append("director camera transition")
+    if previous.get("weather") != current.get("weather"):
+        events.append("weather transition")
+    for key in previous["tracks"].keys() & current["tracks"].keys():
+        old = previous["tracks"][key]
+        new = current["tracks"][key]
+        if old[0] in ("boat", "ferry") and (
+            abs(new[1] - old[1]) >= 8 or abs(new[2] - old[2]) >= 8
+        ):
+            events.append("watercraft crossing view")
+            break
+    return events or ["unclassified; inspect linked frame pair"]
+
+
+def replay_sweep(ranking_path, world, seed, output):
+    rows = load(ranking_path)
+    result = next(
+        (row for row in rows if row["world"] == world and row["seed"] == seed),
+        None,
+    )
+    if result is None:
+        raise ValueError(f"no {world} seed {seed} entry in {ranking_path}")
+    opening = result.get("opening")
+    if not opening or opening.get("blocked_samples", 0) < 1:
+        raise ValueError(f"{world} seed {seed} has no blocked-water interval")
+    if opening.get("camera", "window") != "window":
+        raise ValueError("sweep water intervals must use the Window camera")
+    if opening.get("sample_seconds", 1) != 1:
+        raise ValueError("sweep water intervals must use one-second samples")
+    start = max(0.0, opening["blocked_start"] - 1.0)
+    frames = int(round(opening["blocked_end"] - opening["blocked_start"])) + 3
+    root = directory(output)
+    for camera in ("window", "landscape"):
+        case = dict(
+            schema=1,
+            generation=3,
+            seed=seed,
+            world=world,
+            minutes=540,
+            weather="clear",
+            camera=camera,
+            mode="train",
+            inputs=[],
+            stage="motion",
+            freeze="none",
+            cache=True,
+            layers=LAYERS,
+            start=start,
+            passes=True,
+            frames=frames,
+            fps=1,
+            size=[320, 180],
+        )
+        captured = capture(case, root / camera)
+        opening_frames = load(captured / "obstruction-frames.json")
+        save(
+            captured / "obstruction.json",
+            dict(
+                world=world,
+                seed=seed,
+                camera=camera,
+                measurement_camera=opening.get("camera", "window"),
+                threshold_pixels=opening.get("threshold_pixels", 288),
+                sweep_interval=[opening["blocked_start"], opening["blocked_end"]],
+                context_interval=[start, start + frames - 1],
+                sample_seconds=opening.get("sample_seconds", 1),
+                review="Compare the water mask, screen regions, water anchors, nearby landmarks, map and train position.",
+                frames=opening_frames,
+            ),
+        )
+    print(f"Two-camera obstruction replay: {root}")
+
+
 def main():
     if len(sys.argv) == 2 and sys.argv[1] not in (
         "run",
         "replay",
         "compare",
         "sweep",
+        "replay-sweep",
         "-h",
         "--help",
     ):
@@ -389,8 +534,13 @@ def main():
     diff.add_argument("right", type=Path)
     seeds = commands.add_parser("sweep")
     seeds.add_argument("--count", type=int, default=100)
+    obstruction = commands.add_parser("replay-sweep")
+    obstruction.add_argument("ranking", type=Path)
+    obstruction.add_argument("--world", required=True)
+    obstruction.add_argument("--seed", type=int, required=True)
     for sub in (run, replay, seeds):
         sub.add_argument("--output", type=Path)
+    obstruction.add_argument("--output", type=Path)
     a = parser.parse_args()
     if a.action == "compare":
         return compare(a.left, a.right)
@@ -401,6 +551,8 @@ def main():
     )
     if a.action == "sweep":
         return sweep(a.count, a.output)
+    if a.action == "replay-sweep":
+        return replay_sweep(a.ranking, a.world, a.seed, a.output)
     if a.action == "replay":
         data = load(a.file)
         return capture(data.get("case", data), a.output)

@@ -13,13 +13,14 @@ and Landscape, then compare it with the passing-train and bridge positions.
 The water-pixel threshold measures visible water area. It does not yet know
 whether the view is blocked by a train, bridge, canal wall or camera framing.
 
-- [ ] Add a sweep replay command that opens the reported 31-second interval
+- [x] Add a sweep replay command that opens the reported 31-second interval
   with the original seed, world, clock and sample rate.
-- [ ] Report visible water by screen region, with nearby water-bearing
+- [x] Report visible water by screen region, with nearby water-bearing
   anchors and train position beside the existing map and image.
-- [ ] Decide whether seed 31 is an intended city composition or a blocked
-  view. Record the decision with before and after captures.
-- [ ] Add the accepted case to the smoke suite so this exact interval stays
+- [ ] Use the two-camera replay to decide whether seed 31 is an intended
+  city composition or a blocked view. Record the decision with before and
+  after captures.
+- [x] Add the accepted interval to the smoke suite so this exact interval stays
   covered as the route changes.
 
 **Gate.** A reviewer can identify the cause of the 13-second interval from

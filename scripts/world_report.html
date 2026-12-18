@@ -56,7 +56,7 @@ async function draw(i){
  $('tick').value=n;graph();
  $('status').textContent='#'+n+'   '+f.t.toFixed(3)+' s   '+f.x.toFixed(1)+' m   Δ '+f.delta+' px'+(f.mean===undefined?'':'   mean '+f.mean.toFixed(2));
  const selected=f.tracks[$('track').value];
- $('info').textContent=JSON.stringify(f.features||{selected:selected&&{kind:selected[0],x:selected[1],y:selected[2],depth:selected[3],velocity:selected.slice(4)},coverage:f.coverage,tracks:f.tracks},null,1);
+ $('info').textContent=JSON.stringify(f.opening||f.features||{selected:selected&&{kind:selected[0],x:selected[1],y:selected[2],depth:selected[3],velocity:selected.slice(4)},coverage:f.coverage,tracks:f.tracks},null,1);
  const a=ctx('art'),m=ctx('map');
  if(!f.art){
    a.clearRect(0,0,480,270);m.clearRect(0,0,480,270);

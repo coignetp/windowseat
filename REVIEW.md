@@ -354,6 +354,23 @@ and rainy Cyberpunk exports at blend start, midpoint and end show a smooth
 average pixel-brightness transition. Rust continuity tests also confirm that
 seek and playback render the same dissolve composition.
 
+### Sweep obstruction replay · 2026-12-18
+
+`scripts/world_review.py replay-sweep` now opens a ranked water interval in
+Window and Landscape, preserving the original seed, clock and sample rate.
+Each report includes the water omission mask, changed-pixel counts in a 3×3
+screen grid, nearby water landmarks and projected water or bridge anchors.
+The smoke suite pins Cyberpunk seed 31's 13 low-visibility Window samples.
+
+The ranking's water threshold was measured in Window; it is now explicit in
+the sweep output. The paired Landscape capture has six below-threshold samples
+in the same interval. The 16-frame sheets show an opposing train crossing for
+about five seconds, followed by a dense city foreground with only narrow water
+patches. The sweep identifies a low-water interval, but does not establish a
+route defect. Keep the case for normal-speed review before changing the city
+composition. Captures are under
+`target/plan-review/cyberpunk-31-replay-v4/` in this workspace.
+
 The offline listening test generated 60 s clear and drizzle PCM files and
 converted them to 48 kHz mono WAVs under `target/plan-review/`. The synthesis
 test asserts samples stay below clipping. No human listening or hardware
