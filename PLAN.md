@@ -14,6 +14,9 @@ from aboard the train.
 **Next milestone · [A living landscape](WORLD.md)** starts with a headless
 replay harness and takes the Komorebi bay from first glimpse to last.
 
+**Follow-on roadmap · [Make the ride hold up in motion](NEXT.md)** turns the
+remaining route, pacing and replay findings into release gates.
+
 ## First delivery · One complete ride to the first stop
 
 Use generation 3, Komorebi, seed 1984, Window, clear weather and a
