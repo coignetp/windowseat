@@ -375,3 +375,42 @@ fn regional_water_openings_survive_foreground_and_downsampling() {
         }
     }
 }
+
+#[test]
+fn cyberpunk_window_keeps_a_contrasting_canal_gap_after_the_train() {
+    let ride = Ride {
+        seed: 31,
+        region: Region::Cyberpunk,
+        camera: Camera::Window,
+        elapsed: 2385.852,
+        minutes: 540.0,
+        weather: Weather::Clear,
+        ..Ride::default()
+    };
+    let mut world = World::for_ride(&ride);
+    let scene = crate::scene::Scene::sample(&mut world, &ride);
+    let mut renderer = Renderer::new(&ride, true);
+    for (width, height) in [(320, 180), (480, 270)] {
+        let mut full = Vec::new();
+        let mut dry = Vec::new();
+        renderer.layers.water = true;
+        renderer.frame_scene(&ride, &scene, width, height, &mut full);
+        renderer.layers.water = false;
+        renderer.frame_scene(&ride, &scene, width, height, &mut dry);
+        let visible = full
+            .chunks_exact(3)
+            .zip(dry.chunks_exact(3))
+            .filter(|(a, b)| a != b)
+            .count();
+        let strong = full
+            .chunks_exact(3)
+            .zip(dry.chunks_exact(3))
+            .filter(|(a, b)| a.iter().zip(*b).any(|(l, r)| l.abs_diff(*r) >= 16))
+            .count();
+        let area = (width * height) as usize;
+        assert!(
+            visible >= area / 200 && strong >= area / 2000,
+            "{width}: {visible} visible and {strong} strong water pixels"
+        );
+    }
+}

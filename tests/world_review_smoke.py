@@ -166,9 +166,10 @@ class Review(unittest.TestCase):
             self.assertTrue((bundle / "index.html").exists())
             if camera == "window":
                 replay = [review.load(bundle / f"{i}.json") for i in range(16)]
-                self.assertTrue(
-                    all(replay[i]["coverage"]["water"] < 288 for i in range(1, 14))
-                )
+                water = [replay[i]["coverage"]["water"] for i in range(1, 14)]
+                self.assertLess(min(water), 288)
+                self.assertGreaterEqual(max(water), 288)
+                self.assertLess(sum(pixels < 288 for pixels in water), 13)
 
     def test_passes(self):
         for name in ("bay", "dissolve"):

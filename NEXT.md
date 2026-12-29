@@ -29,9 +29,10 @@ Use [replay-sweep](CONTRIBUTING.md#isolated-world-review) for the original
 one-second samples. Check clock and weather against the ranking before
 comparing. Use the [ride checklist](RIDE.md) for uninterrupted playback.
 
-- [ ] **G1** Watch both openings at 1×. Mark subject, reveal, blockage,
-  recovery and quiet interval. Decide whether the Cyberpunk crossing needs
-  a change. Save annotations even if the composition stays.
+- [ ] **G1** Watch both openings at 1×, including
+  `target/plan-review/hosts/crossing-final-36.mp4`. Mark subject, reveal,
+  blockage, recovery and quiet interval. Decide whether the 36 m Cyberpunk
+  framing gives the canal enough room. Save annotations even if it stays.
 - [ ] **W1** Attach maps, stable keys and support checks at entry, widest
   view and exit. Identify what remains between the observer and the water
   once the train passes.

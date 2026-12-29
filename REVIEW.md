@@ -457,10 +457,10 @@ These thresholds are scouting aids. They cannot establish sustained visibility.
 
 | Region | Routes meeting both thresholds | Longest run below 288 pixels |
 | --- | ---: | ---: |
-| Alpine | 100/100 | 6 samples |
-| Cyberpunk | 100/100 | 13 samples |
-| Komorebi | 100/100 | 3 samples |
-| Nordlys | 100/100 | 5 samples |
+| Alpine | 100/100 | 1 sample |
+| Cyberpunk | 100/100 | 11 samples |
+| Komorebi | 100/100 | 1 sample |
+| Nordlys | 100/100 | 3 samples |
 
 ### Decisions
 
@@ -474,9 +474,11 @@ These thresholds are scouting aids. They cannot establish sustained visibility.
   On 1985 it contributes throughout the 600 ticks.
 - **Cyberpunk** — The elevated line used to cover Market Station lettering.
   Insert it in depth order using its existing parallax. Both reference
-  signs read clearly in Window during dwell. Retain the Driver view as a
-  control. Seed 31 still needs a decision about the length of the canal
-  reveal. The station fix leaves the geography unchanged.
+  signs read clearly in Window during dwell. Raising the Window camera from
+  34 m to 36 m opens a visible canal gap after the train on seed 31 while
+  retaining the station sign. The new water regression passes at 320×180 and
+  480×270. Retain Driver as a control and inspect the 30 Hz crossing clip at
+  1× before deciding whether the opening needs more room.
 - **Alpine** — On seed 24 at 1830.996 s, the lake blended into the dark
   bank. None of the 31 samples had a strong water pixel. Reflect cool snow
   tones on clear nights, fading with cloud cover. The center now has
@@ -487,11 +489,50 @@ These thresholds are scouting aids. They cannot establish sustained visibility.
 
 ### Verification and limits
 
-127 active Rust tests passed, plus all eight ignored tests in release mode
+128 active Rust tests passed, plus all eight ignored tests in release mode
 and seven Python review tests. The sequence runner exported 160 sequences
 and 295 event frames across eight route timelines. Inspection used selected
 contact sheets and per-tick measurements. The report overlay was checked
 with a Node canvas stub. Local evidence lives in `target/plan-review/parity/`
 under `verified`, `sequences` and the per-seed cadence directories.
-Use [NEXT.md](NEXT.md) for reproduction. Full normal-speed viewing,
-physical display pacing and hardware listening remain open.
+Use [NEXT.md](NEXT.md) for reproduction. The host playback retry and its
+remaining limits follow.
+
+### Host playback follow-up · 2026-12-29
+
+The final 36 m camera output has a 24 s, 30 fps Cyberpunk crossing clip at
+`target/plan-review/hosts/crossing-final-36.mp4`. It combines Window and
+Landscape from seed 31, starting at 2370.452 s. The clip is built from
+deterministic exports, not a screen recording. Sampled frames at 1 s steps
+show the opposing train clearing and a several-second canal opening behind
+the buildings. The dedicated regression checks strong water contrast at
+2385.852 s at both 320×180 and 480×270. The 100-seed sweep has at least one
+sample above both water thresholds on every route; its longest below-threshold
+runs are 1, 11, 1 and 3 one-second samples for Alpine, Cyberpunk, Komorebi
+and Nordlys. A human 1× review of the clip remains open.
+
+Chrome's final-height foreground run had no lost samples in Cyberpunk Window
+or Landscape. Canvas p95 was 9.2 ms and 8.8 ms, with a stable 3.8 MiB WASM
+memory footprint. The Komorebi browser row lost 909 samples and is excluded.
+These are browser render measurements, not display pacing.
+
+The Ghostty host run averaged 30.0 fps in each 320×180 ride. `SCENE.md`
+sets a p95 flush-gap target of 36.7 ms at 30 Hz. Only Cyberpunk Window met it.
+
+| Ride | p95 flush gap |
+| --- | ---: |
+| Cyberpunk Window | 34.40 ms |
+| Cyberpunk Landscape | 40.15 ms |
+| Komorebi Window | 40.59 ms |
+| Alpine Window | 40.49 ms |
+| Nordlys Driver | 40.76 ms |
+
+Physical pacing remains open for the four rides above target, despite their
+30 fps averages.
+
+The clear and drizzle listening samples were played in Ghostty for 12 s each
+at the same volume. Neither log reported an audio underrun. The host did not
+report an output device name, and this session could not assess the samples
+by hearing them. Hardware listening remains open. The WAVs are
+`target/plan-review/hosts/clear-listening.wav` and
+`target/plan-review/hosts/drizzle-listening.wav`.

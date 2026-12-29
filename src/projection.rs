@@ -43,7 +43,7 @@ impl View {
         let focal = if broadside { SIDE_FOCAL } else { FOCAL };
         let height = match (camera, mode) {
             // Leave room above the sill for the platform sign and shelter.
-            (Camera::Window, Mode::Train) => 34.0,
+            (Camera::Window, Mode::Train) => 36.0,
             // Keep the outside train shot above the raised near-bank relief.
             _ if broadside => 41.0,
             (Camera::Exterior, _) => 7.5,
