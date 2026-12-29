@@ -56,7 +56,16 @@ impl Sprite {
             Region::Alpine | Region::Nordlys => (0x253741, 0x426158, 0x68816c),
             Region::Cyberpunk => (0x263344, 0x36505c, 0x536d78),
         };
-        let tint = |color| light.haze(mix(rgb(color), rgb(0x151d31), light.night * 0.62), 0.04);
+        // On the far bank a whole crown fits in a few pixels. Let its
+        // highlights merge into one cool silhouette before downsampling.
+        let distance = if region == Region::Komorebi {
+            ((0.42 - self.scale) / 0.24).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let shade = |color| mix(rgb(color), rgb(0x151d31), light.night * 0.62);
+        let far = light.haze(shade(0x446159), 0.32);
+        let tint = |color| mix(light.haze(shade(color), 0.04), far, 0.78 * distance);
         let (base, top, leaf) = (tint(base), tint(top), tint(leaf));
         self.rect(c, -2, -33, 3, 33, tint(0x463a43));
         self.line(c, (0, -21), (1, -3), tint(0x715450));
@@ -70,7 +79,7 @@ impl Sprite {
             let shadow = tint(0x294338);
             let mid = tint(0x638851);
             let light_leaf = tint(0xa6bd70);
-            let warm_leaf = mix(light_leaf, light.sun, 0.17);
+            let warm_leaf = mix(light_leaf, light.sun, 0.17 * (1.0 - distance));
             let canopy = [
                 (-13, -31, 8, 8), (-7, -37, 10, 9), (1, -39, 10, 9),
                 (10, -33, 8, 8), (-16, -25, 8, 7), (-7, -27, 11, 9),
@@ -714,6 +723,37 @@ mod tests {
                         let i = ((top + row) * 320 + left + col) as usize * 3;
                         assert_eq!(scaled[i], reference.pixels[(row * WIDTH + col) as usize][0]);
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn distant_komorebi_crowns_keep_a_muted_silhouette_at_both_sizes() {
+        let mut light = Light::sunset();
+        light.fog = 0.45;
+        // Include both crown types and every phase of the 3:2 downsample.
+        for scale in [0.15, 0.55] {
+            let mut canvas = Canvas::new();
+            for key in 0..9 {
+                let x = 50 + (key % 3) * 61;
+                let y = 60 + (key / 3) * 61;
+                Sprite::new(x, y, scale).tree(&mut canvas, Region::Komorebi, light, key as u64);
+            }
+            for (w, h) in [(320, 180), (480, 270)] {
+                let mut pixels = Vec::new();
+                canvas.scale_into(w, h, &mut pixels);
+                let mut low = 255;
+                let mut high = 0;
+                for pixel in pixels.chunks_exact(3).filter(|p| *p != [0; 3]) {
+                    low = low.min(pixel[1]);
+                    high = high.max(pixel[1]);
+                }
+                assert!(high > low);
+                if scale < 0.2 {
+                    assert!(high - low <= 35, "far foliage spans {low}..{high}");
+                } else {
+                    assert!(high - low >= 70, "near foliage spans {low}..{high}");
                 }
             }
         }

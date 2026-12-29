@@ -406,3 +406,33 @@ Separate 120-frame release benchmarks at 480×270 with Zlib and output to
 cycling and 7.81 and 8.20 ms for lookout. These are local CPU measurements.
 Physical display pacing, normal-speed visual review and hardware listening
 remain open.
+
+## Komorebi far-bank foliage · 2026-12-29
+
+Compared with cd016f8, generation 3, 09:00, clear. The Window sheets
+show the shuttle crossing the open bay near 410.741 s on 1984 and
+entering beside the bridge near 415.791 s on 1985. In both, tiny yellow
+crowns competed with the boat. At 410.741 s the scene trace places several
+of these trees more than 1,000 m deep. Fade the palette toward a cool
+green as the crown shrinks. Keep the existing shape, trunk and near colors.
+
+The passing train covers the shuttle around 413.9 s on 1984. By 415.9 s
+the boat is visible again on the left. On Cyberpunk 31 the train crosses
+near 2380 s and the dense skyline remains after it clears. Retain the city
+as a control for this change. The two 24-second, 30 Hz captures centered
+on 2382.452 s show no reason to change city foliage. Whether the canal
+needs a longer reveal remains open for normal-speed playback.
+
+- The new sprite test failed before the edit with a far green-channel
+  range of 73–185. It now checks muted far contrast and retained near
+  contrast at 320×180 and 480×270. Rust passed 124 tests with eight
+  ignored. All six Python world review smoke tests passed.
+- Compared Window and Landscape at both sizes on each seed's entry,
+  center, widest and exit pins plus 187 s. All 40 Komorebi images changed,
+  including the quiet stretch. All 12 Cyberpunk controls at 2376,
+  2382.452 and 2388 s matched pixel for pixel.
+- Replayed the 60-frame motion case around 410.741 s. All scene records
+  and diagnostic maps matched. Local evidence is under
+  `target/plan-review/gfx/`. Use the [queue](NEXT.md) to repeat the captures.
+  Review used sampled frames and contact sheets. Live playback and the
+  full station sequence remain open.
