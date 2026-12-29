@@ -470,7 +470,8 @@ These thresholds are scouting aids. They cannot establish sustained visibility.
   for ten seconds each at 30 Hz warm and 60 Hz cold. All 600 shared ticks
   matched on scene, subject bounds, map and RGB. On 1984 the shuttle
   contributes pixels for 321 ticks at 60 Hz before the passing train
-  interrupts it three times for 36, 41 and 36 ticks. Keep this occlusion.
+  interrupts it. At 36 m the five gaps last 36, 2, 44, 2 and 37 ticks.
+  Keep this occlusion.
   On 1985 it contributes throughout the 600 ticks.
 - **Cyberpunk** — The elevated line used to cover Market Station lettering.
   Insert it in depth order using its existing parallax. Both reference
@@ -511,10 +512,11 @@ sample above both water thresholds on every route; its longest below-threshold
 runs are 1, 11, 1 and 3 one-second samples for Alpine, Cyberpunk, Komorebi
 and Nordlys. A human 1× review of the clip remains open.
 
-Chrome's final-height foreground run had no lost samples in Cyberpunk Window
-or Landscape. Canvas p95 was 9.2 ms and 8.8 ms, with a stable 3.8 MiB WASM
-memory footprint. The Komorebi browser row lost 909 samples and is excluded.
-These are browser render measurements, not display pacing.
+Chrome kept focus throughout both Cyberpunk runs. The p95 intervals between
+canvas writes were 9.2 ms in Window and 8.8 ms in Landscape. Wasm linear
+memory held at 3.8 MiB. Exclude Komorebi because 909 callbacks occurred
+while the page was hidden or unfocused. This count cannot establish how
+many frames the display dropped.
 
 The Ghostty host run averaged 30.0 fps in each 320×180 ride. `SCENE.md`
 sets a p95 flush-gap target of 36.7 ms at 30 Hz. Only Cyberpunk Window met it.

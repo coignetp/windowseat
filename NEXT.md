@@ -8,7 +8,7 @@ on two existing routes. No API extraction or new preset is needed to begin.
 The [automated baseline](REVIEW.md#cross-stream-verification) covers
 all four regions. Use the motion report's Anchors control to compare
 the projected point with the visible ferry or sign. On Komorebi 1984
-check the three interruptions between 413.35 and 415.67 s. On Cyberpunk
+check the five interruptions between 413.35 and 415.67 s. On Cyberpunk
 1985 check Market Station during dwell. Compare Alpine 24 at 1830.996 s
 with a daytime lake before judging the night reflection.
 
