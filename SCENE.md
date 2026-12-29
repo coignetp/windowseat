@@ -33,9 +33,9 @@ against the five-second development target, recording build time separately.
 
 ## S2. Detect movement errors
 
-- Extend current anchor traces with unsnapped projection, final painted
-  bounds and visible silhouette edges. Track the bank seam, bridge abutment,
-  roof and boat, and a stopped platform. Compare the internal 480×270
+- Motion reports now supply unsnapped anchors and visible bounds for ferries
+  and station signs. Extend the omission checks to a bank seam, bridge
+  abutment and roof. Separate hull edges from the wake. Compare the internal 480×270
   canvas with scaled 320×180 output. Check rounding at each stage.
 - For rigid points compare observed steps with the steps predicted by
   [projection](src/projection.rs). Check connected parts share an origin.

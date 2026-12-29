@@ -56,6 +56,8 @@ async function draw(i){
  $('tick').value=n;graph();
  $('status').textContent='#'+n+'   '+f.t.toFixed(3)+' s   '+f.x.toFixed(1)+' m   Δ '+f.delta+' px'+(f.mean===undefined?'':'   mean '+f.mean.toFixed(2));
  const selected=f.tracks[$('track').value];
+ const subject=f.subjects?.[$('track').value];
+ if(subject) $('status').textContent+='   subject '+subject.pixels+' px ('+subject.strong+' strong)';
  $('info').textContent=JSON.stringify(f.opening||f.features||{selected:selected&&{kind:selected[0],x:selected[1],y:selected[2],depth:selected[3],velocity:selected.slice(4)},coverage:f.coverage,tracks:f.tracks},null,1);
  const a=ctx('art'),m=ctx('map');
  if(!f.art){
@@ -83,6 +85,12 @@ async function draw(i){
      }else{
        a.save();a.beginPath();a.rect(0,0,4.8*$('split').value,270);a.clip();a.drawImage(base,0,0,480,270);a.restore()
      }
+   }
+   if(subject?.bounds && $('markers').checked){
+     const [left,top,right,bottom]=subject.bounds;
+     const sx=480/c.size[0], sy=270/c.size[1];
+     a.strokeStyle='#ffbc78';
+     a.strokeRect(left*sx,top*sy,(right-left+1)*sx,(bottom-top+1)*sy);
    }
  }
  for(const [k,[kind,u,v,d]] of Object.entries(f.tracks)){

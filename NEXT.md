@@ -5,6 +5,13 @@ on two existing routes. No API extraction or new preset is needed to begin.
 
 ## Now · Explain two openings
 
+The [automated baseline](REVIEW.md#cross-stream-verification) covers
+all four regions. Use the motion report's Anchors control to compare
+the projected point with the visible ferry or sign. On Komorebi 1984
+check the three interruptions between 413.35 and 415.67 s. On Cyberpunk
+1985 check Market Station during dwell. Compare Alpine 24 at 1830.996 s
+with a daytime lake before judging the night reflection.
+
 Run from the repository root. The [runner](scripts/world_review.py) builds
 its release example and prints a fresh directory per command. Defaults are
 generation 3, 09:00, clear, Window, 320×180 and 30 Hz for these cases.
@@ -47,7 +54,7 @@ comparing. Use the [ride checklist](RIDE.md) for uninterrupted playback.
 
 ## Then · Expand coverage
 
-- [ ] W3 adds Shore coverage, checks repeated arrangements and reports
+- [ ] W3 extends the 14 s Shore cases across more seams, checks repeated arrangements and reports
   route outliers. Match all eight corridor water fixtures to reviewed clips.
 - [ ] S3 closes playback gaps. The [case file](tests/world_cases.json)
   already includes walk, drive, helm, cycle and lookout. Add blocked travel

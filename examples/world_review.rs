@@ -186,7 +186,32 @@ fn trace(scene: &Scene, camera: Camera) -> Value {
     })
 }
 
-// Inspect a 13-second interval at one-second spacing. Compare the full
+// Inclusive output coordinates after all foreground passes and scaling.
+// Count strong RGB differences separately from barely visible contributions.
+fn footprint(full: &[u8], omitted: &[u8], width: usize) -> Value {
+    assert_eq!(full.len(), omitted.len());
+    let mut bounds: Option<[usize; 4]> = None;
+    let mut pixels = 0;
+    let mut strong = 0;
+    for (i, (a, b)) in full.chunks_exact(3).zip(omitted.chunks_exact(3)).enumerate() {
+        if a == b {
+            continue;
+        }
+        let (x, y) = (i % width, i / width);
+        let edge = bounds.get_or_insert([x, y, x, y]);
+        edge[0] = edge[0].min(x);
+        edge[1] = edge[1].min(y);
+        edge[2] = edge[2].max(x);
+        edge[3] = edge[3].max(y);
+        pixels += 1;
+        if a.iter().zip(b).any(|(l, r)| l.abs_diff(*r) >= 16) {
+            strong += 1;
+        }
+    }
+    json!({"bounds":bounds,"pixels":pixels,"strong":strong})
+}
+
+// Inspect a 31-second interval at one-second spacing. Compare the full
 // composite to the same scene without its water pass, including occluders.
 fn opening(world: &mut World) -> Value {
     use windowseat::world::LandmarkKind;
@@ -217,6 +242,7 @@ fn opening(world: &mut World) -> Value {
     let mut streak_start = 0;
     let mut longest_start = 0;
     let mut counts = Vec::new();
+    let mut water = Vec::new();
     for offset in -15..=15 {
         ride.elapsed = center + f64::from(offset);
         let scene = Scene::sample(world, &ride);
@@ -224,11 +250,9 @@ fn opening(world: &mut World) -> Value {
         renderer.frame_scene(&ride, &scene, 320, 180, &mut full);
         renderer.layers.water = false;
         renderer.frame_scene(&ride, &scene, 320, 180, &mut dry);
-        let count = full
-            .chunks_exact(3)
-            .zip(dry.chunks_exact(3))
-            .filter(|(a, b)| a != b)
-            .count();
+        let visible = footprint(&full, &dry, 320);
+        let count = visible["pixels"].as_u64().unwrap() as usize;
+        water.push(visible);
         counts.push(count);
         if count < WATER_VISIBILITY_LIMIT {
             if streak == 0 {
@@ -245,7 +269,41 @@ fn opening(world: &mut World) -> Value {
     }
     json!({"at":center,"camera":"window","threshold_pixels":WATER_VISIBILITY_LIMIT,
         "blocked_samples":longest,"blocked_start":center+f64::from(longest_start),
-        "blocked_end":center+f64::from(longest_start+longest),"sample_seconds":1,"water_pixels":counts})
+        "blocked_end":center+f64::from(longest_start+longest),"sample_seconds":1,"water_pixels":counts,"water_footprints":water})
+}
+
+// Replay each Shore observer after eviction and a backward seek. Compare
+// complete frames as well as anchors, including one intermediate 60 Hz tick.
+fn shore(seed: u64, region: Region, mode: Mode) -> Value {
+    let mut ride = Ride {
+        seed, region, mode, landscape: Landscape::Shore, camera: Camera::Landscape,
+        elapsed: 14.0, minutes: 540.0, weather: Weather::Clear, ..Ride::default()
+    };
+    let mut world = World::for_ride(&ride);
+    let mut renderer = Renderer::new(&ride, true);
+    let scene = Scene::sample(&mut world, &ride);
+    let x = scene.pose.point.x;
+    verify(&mut world, x);
+    let anchors = trace(&scene, ride.camera);
+    let mut first = Vec::new();
+    renderer.frame_scene(&ride, &scene, 320, 180, &mut first);
+    let mut rgb = Vec::new();
+    let mut changes = Vec::new();
+    for tick in [1, 2, 0] {
+        ride.elapsed = 14.0 + f64::from(tick) / 60.0;
+        if tick == 0 {
+            world.load(x + 20.0 * CHUNK);
+        }
+        let next = Scene::sample(&mut world, &ride);
+        renderer.frame_scene(&ride, &next, 320, 180, &mut rgb);
+        if tick == 0 {
+            assert_eq!(anchors, trace(&next, ride.camera));
+            assert!(first == rgb, "Shore replay {region} {seed} {mode}");
+        } else {
+            changes.push(footprint(&first, &rgb, 320));
+        }
+    }
+    json!({"at":14,"changes_from_start":changes})
 }
 
 fn sweep(n: u64) {
@@ -324,7 +382,8 @@ fn sweep(n: u64) {
             }
             println!(
                 "{}",
-                json!({"seed":seed,"world":region,"samples":samples,"opening":opening(&mut w)})
+                json!({"seed":seed,"world":region,"samples":samples,"opening":opening(&mut w),
+                    "shore":{"cycle":shore(seed,region,Mode::Cycle),"lookout":shore(seed,region,Mode::Lookout)}})
             );
         }
     }
@@ -442,7 +501,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 sample.elapsed = c.start;
             }
             let start = Instant::now();
-            let scene = Scene::sample_at_pose(&mut world, &sample, pose);
+            let mut scene = Scene::sample_at_pose(&mut world, &sample, pose);
             timing["sample_us"] = json!(start.elapsed().as_micros());
             row["scene"] = trace(&scene, c.camera);
             if c.stage == "pixels" || c.stage == "motion" {
@@ -504,6 +563,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     row["coverage"] = json!(coverage);
                     art.layers = original;
+                }
+                if c.stage == "motion" {
+                    // Restore the exact ordering before measuring the next subject.
+                    // A zero footprint distinguishes full occlusion from no actor.
+                    let mut subjects = BTreeMap::new();
+                    for i in 0..scene.objects.len() {
+                        let id = match scene.objects[i].object {
+                            Object::Ferry(_, key) => format!("ferry-{key}"),
+                            Object::Station(j) => format!("station-{}", scene.stations[j].number),
+                            _ => continue,
+                        };
+                        if row["scene"]["tracks"].get(&id).is_none() {
+                            continue;
+                        }
+                        let subject = scene.objects.remove(i);
+                        art.frame_scene(&ride, &scene, width, height, &mut rgb);
+                        scene.objects.insert(i, subject);
+                        subjects.insert(id, footprint(&last, &rgb, width as usize));
+                    }
+                    row["subjects"] = json!(subjects);
                 }
                 map.frame(&scene, width, height, &mut rgb);
                 png(&dir.join(format!("{tick}-map.png")), width, height, &rgb)?;

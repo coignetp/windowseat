@@ -280,13 +280,6 @@ impl Renderer {
         projection::render(c, scene, &view, light, self.layers);
         c.checkpoint("sprites");
 
-        if self.layers.structures
-            && region == crate::presets::Region::Cyberpunk
-            && mode == Mode::Train
-            && view.broadside
-        {
-            landscape::cyberpunk_railway(c, light, seconds, travel);
-        }
         if mode == Mode::Train {
             if view.broadside {
                 if self.layers.structures && camera == Camera::Exterior {

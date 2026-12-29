@@ -119,6 +119,21 @@ impl View {
             .round() as i32
     }
 
+    // A ferry follows a fixed fraction of the channel. Project its tangent
+    // with the camera held still, so a passing observer cannot reverse the bow.
+    fn ferry_direction(&self, point: Point, direction: i32, district: &District) -> i32 {
+        let bank = district.map.section(point.x);
+        let fraction = (point.z - bank.shore) / (bank.opposite - bank.shore);
+        let channel = |x| {
+            let b = district.map.section(x);
+            b.shore + fraction * (b.opposite - b.shore)
+        };
+        let slope = (channel(point.x + 1.0) - channel(point.x - 1.0)) * 0.5;
+        // Sign of d(across / depth)/dx. The denominator is depth squared.
+        let lateral = (point.x - self.eye.x) * slope - (point.z - self.eye.z);
+        if lateral * self.screen_direction < 0.0 { -direction } else { direction }
+    }
+
     pub fn track_scale(&self) -> f64 {
         debug_assert!(self.broadside);
         self.focal / self.setback
@@ -538,7 +553,10 @@ fn paint_terrain(
                     ),
                     Region::Alpine => {
                         let shadow = noise(district.map.key, point.x / 130.0) as f32;
-                        (mix(light.deep, light.horizon, shadow), 0.17)
+                        // Keep a cool reflection of the snow line on clear nights.
+                        let sky = mix(light.deep, light.horizon, shadow);
+                        let snow = light.night * (1.0 - light.cover) * (0.6 + 0.4 * shadow);
+                        (mix(sky, rgb(0xb4c9ef), snow), 0.17)
                     }
                     _ => (light.water, 0.0),
                 };
@@ -594,7 +612,14 @@ pub fn render(
         };
         if !enabled { continue; }
         if let Some((depth, x, y, scale)) = view.project(placed.point, placed.altitude) {
-            objects.push((depth, x, y, scale, placed.point, placed.object));
+            let object = match placed.object {
+                Object::Ferry(direction, key) => Object::Ferry(
+                    view.ferry_direction(placed.point, direction, &scene.district),
+                    key,
+                ),
+                other => other,
+            };
+            objects.push((depth, x, y, scale, placed.point, object));
         }
     }
     objects.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -607,7 +632,19 @@ pub fn render(
         }
     }
     c.checkpoint("reflections");
+    // Insert the elevated line at its parallax depth, behind near platforms.
+    let mut metro = (layers.structures && scene.district.region == Region::Cyberpunk
+        && view.broadside).then_some(view.screen_travel(scene.pose.point, scene.origin));
+    let draw_metro = |c: &mut Canvas, travel| {
+        c.sprite_depth(None);
+        crate::landscape::cyberpunk_railway(c, light, scene.seconds, travel);
+    };
     for (depth, x, y, scale, point, object) in objects {
+        if depth <= SIDE_FOCAL / crate::landscape::METRO_PARALLAX {
+            if let Some(travel) = metro.take() {
+                draw_metro(c, travel);
+            }
+        }
         c.sprite_depth(Some(depth as f32));
         let mut local_light = light;
         local_light.fog = (light.fog + (depth - view.near) as f32 / 2200.0).min(1.0);
@@ -731,6 +768,9 @@ pub fn render(
             }
         }
     }
+    if let Some(travel) = metro {
+        draw_metro(c, travel);
+    }
     c.sprite_depth(None);
 }
 
@@ -818,6 +858,33 @@ mod tests {
             let later_view = View::new(later.pose, Mode::Train, camera, &later.district);
             let after = later_view.project(landmark, 0.0).unwrap().1;
             assert!(after < before, "{camera} must move fixed scenery leftward");
+        }
+    }
+
+    #[test]
+    fn ferry_bow_follows_projected_channel_from_either_bank() {
+        let ride = Ride::default();
+        let mut world = World::new(ride.seed, ride.region);
+        let scene = Scene::sample(&mut world, &ride);
+        let channel = |x| {
+            let b = scene.district.map.section(x);
+            Point { x, z: (b.shore + b.opposite) * 0.5 }
+        };
+        let point = channel(100.0);
+        for (mode, heading) in [(Mode::Train, 0.0), (Mode::Walk, 0.0), (Mode::Walk, 180.0)] {
+            let mut pose = scene.pose;
+            pose.heading = heading;
+            pose.point = point;
+            pose.point.z += if heading == 0.0 { -150.0 } else { 150.0 };
+            let view = View::new(pose, mode, Camera::Window, &scene.district);
+            let u = |x| view.continuous(channel(x), 0.0).unwrap().1;
+            for direction in [-1, 1] {
+                let step = u(point.x + f64::from(direction)) - u(point.x);
+                assert_eq!(
+                    view.ferry_direction(point, direction, &scene.district),
+                    step.signum() as i32
+                );
+            }
         }
     }
 

@@ -308,22 +308,27 @@ impl Sprite {
 
     pub fn reflection(self, c: &mut Canvas, direction: i32, light: Light, key: u64, seconds: f64) {
         let phase = seconds * 2.1 + f64::from(unit(key)) * 6.0;
+        // Shorten the foam toward the tail. Distant crests can land on
+        // the same pixel, so reduce their opacity before blending.
+        let visibility = self.scale.min(1.0);
+        let foam = mix(light.water, light.sun, 0.54);
         for i in 0..9 {
+            let taper = 1.0 - i as f32 / 10.0;
             let wave = (phase - f64::from(i) * 1.4).sin();
             let (x, y) = self.at(-direction * (17 + i * 3), 1 + i % 3);
-            let foam = mix(light.water, light.sun, 0.54);
-            for j in 0..(self.scale * 4.0).ceil() as i32 {
+            for j in 0..(self.scale * 4.0 * taper).ceil() as i32 {
                 c.ripple(x - direction * j, y, foam,
-                    (0.55 + wave as f32 * 0.22) * (1.0 - i as f32 / 10.0));
+                    (0.55 + wave as f32 * 0.22) * taper * visibility);
             }
         }
         for i in 1..=6 {
             let (x, y) = self.at(0, i);
-            let shift = (1.6 * (phase + f64::from(i)).sin()).round() as i32;
+            let shift = (1.6 * f64::from(visibility) * (phase + f64::from(i)).sin())
+                .round() as i32;
             let half = ((15 - i * 2) as f32 * self.scale).round() as i32;
             for dx in -half..=half {
                 let color = if i < 3 { rgb(0x483e53) } else { light.peach };
-                c.ripple(x + dx + shift, y, color, 0.38 - i as f32 * 0.04);
+                c.ripple(x + dx + shift, y, color, (0.38 - i as f32 * 0.04) * visibility);
             }
         }
     }

@@ -59,7 +59,7 @@ Send any changed coordinates through W4 before replacing references.
 | Cyberpunk canal | Follow wall, channel and workshop footprints to Market Station | Canal edges and platform bounds |
 | Shore | Sample cycling and lookout around x = 768 m and additional seams in both directions | Shared nearby plant keys, path, navigable water and empty rail lists |
 
-Extend the existing sweep with separate Shore cases across regions and seeds.
+Extend the 14 s Shore cycling and lookout samples across additional seams.
 Check nearby features within the tested 150 m neighborhood across the
 boundary, allowing legitimate range entry and exit. Exercise reverse travel,
 cache turnover and a rejected rail start. Check for invisible railway

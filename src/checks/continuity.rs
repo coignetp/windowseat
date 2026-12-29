@@ -346,3 +346,33 @@ fn wake_is_clipped_to_water_and_covered_by_nearer_sprites() {
     canvas.rect(0, 50, 100, 10, [17; 3]);
     assert_eq!(canvas.pixels[53 * 480 + 50], [17; 3]);
 }
+
+#[test]
+fn ferry_foam_narrows_behind_the_stern_in_both_directions() {
+    let ride = Ride::default();
+    let light = atmosphere::light(&ride, crate::weather::conditions(&ride));
+    for direction in [-1, 1] {
+        let mut canvas = Canvas::new();
+        canvas.begin_terrain();
+        for x in 0..100 {
+            canvas.terrain_column(x, 0, 100, 50.0, None);
+        }
+        let before = canvas.pixels.clone();
+        crate::sprites::Sprite::new(50, 50, 1.0)
+            .reflection(&mut canvas, direction, light, 12, 4.0);
+        let foam = |from: i32, to: i32| {
+            (from..to)
+                .filter(|&distance| {
+                    let x = 50 - distance * direction;
+                    (51..54).any(|y| {
+                        let i = (y * 480 + x) as usize;
+                        canvas.pixels[i] != before[i]
+                    })
+                })
+                .count()
+        };
+        assert_eq!(foam(-45, -17), 0);
+        assert!(foam(35, 44) > 0);
+        assert!(foam(35, 44) < foam(17, 26));
+    }
+}

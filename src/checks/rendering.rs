@@ -327,3 +327,51 @@ fn near_bank_leaves_water_visible_on_both_sides_of_the_passing_train() {
         assert!(water >= 288, "seed 6 at {at}s left only {water} water pixels");
     }
 }
+
+#[test]
+fn regional_water_openings_survive_foreground_and_downsampling() {
+    let pins: serde_json::Value =
+        serde_json::from_str(include_str!("../../tests/water_pins.json")).unwrap();
+    let mut cases = vec![(Region::Alpine, 24, Camera::Window, 1830.996)];
+    for &region in Region::ALL {
+        for seed in [1984, 1985] {
+            let at = pins[format!("{region}-{seed}")]["widest"].as_f64().unwrap();
+            cases.push((region, seed, Camera::Landscape, at));
+        }
+    }
+    for (region, seed, camera, elapsed) in cases {
+        let ride = Ride {
+            seed,
+            region,
+            camera,
+            elapsed,
+            minutes: 540.0,
+            weather: Weather::Clear,
+            ..Ride::default()
+        };
+        let mut renderer = Renderer::new(&ride, true);
+        let mut world = World::for_ride(&ride);
+        let scene = crate::scene::Scene::sample(&mut world, &ride);
+        for (width, height) in [(320, 180), (480, 270)] {
+            let mut full = Vec::new();
+            let mut dry = Vec::new();
+            renderer.layers.water = true;
+            renderer.frame_scene(&ride, &scene, width, height, &mut full);
+            renderer.layers.water = false;
+            renderer.frame_scene(&ride, &scene, width, height, &mut dry);
+            let mut visible = 0;
+            let mut strong = 0;
+            for (a, b) in full.chunks_exact(3).zip(dry.chunks_exact(3)) {
+                visible += usize::from(a != b);
+                strong += usize::from(a.iter().zip(b).any(|(l, r)| l.abs_diff(*r) >= 16));
+            }
+            // Same half-percent area as the obstruction sweep. Require
+            // some contrast as well, so a one-level tint cannot pass.
+            let area = (width * height) as usize;
+            assert!(
+                visible >= area / 200 && strong >= area / 2000,
+                "{region} {seed} {width}: {visible} visible, {strong} strong"
+            );
+        }
+    }
+}

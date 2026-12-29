@@ -29,6 +29,15 @@ show candidate sites and banks. Scene cases show position and depth.
 Motion cases rank adjacent pairs by mean absolute RGB change in
 `motion.json`. Large changes can come from foreground trains or cuts.
 
+Motion reports also save `subjects.json`. Select a ferry or station and
+enable Anchors to see its amber bounds. For each projected subject the
+runner redraws the same scene without that object. The count includes
+wake, reflection and blending. Zero pixels with null bounds means no
+visible contribution. Missing keys mean the active camera had no projected
+anchor. Bounds are inclusive output pixels, while the anchor uses the
+480×270 canvas. A strong pixel changes by at least 16 in any RGB channel.
+This measures the effect of removing a subject, not perceived legibility.
+
 Use `--layers terrain,water` to narrow the draw list, `--freeze animation`
 to advance the camera at fixed world time, or `--cold` to rebuild chunks
 and bypass the sky cache on every tick. Hidden ground retains depth.
@@ -70,6 +79,13 @@ counts as obstructed for ranking. That is a proxy for visibility, including
 occlusion by passing trains. A null
 opening means there was no suitable landmark. Use the reported seed,
 world and time with `run quiet --around` to inspect any result.
+
+Each opening's `water_footprints` follows the same order as `water_pixels`,
+starting 15 seconds before `at`. The two Shore entries check candidates,
+anchor replay and exact RGB replay after eviction at 14 s. Their
+`changes_from_start` arrays compare the first frame with the next 1/60 s
+and 1/30 s samples. Review large changes alongside the corresponding
+`cycle` or `lookout` case with matching inputs. The sweep uses no steering.
 
 For a ranked water obstruction, replay its exact interval in Window and
 Landscape from one report bundle:

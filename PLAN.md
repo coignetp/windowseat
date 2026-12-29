@@ -1,21 +1,20 @@
 # Windowseat roadmap
 
-**Graphics is furthest behind, followed by scene rendering. World generation
-has the strongest evidence of readiness.** This ranking compares progress
-toward a comfortable half-hour ride across all four worlds. The repository
-sets no separate deadlines for the three streams, so it cannot establish a
-calendar delay.
+**All three streams now have repeatable checks across four regions and
+100 seeds per region.** This is a shared automated baseline. Graphics
+still has the largest gap in live review, followed by scene delivery.
+The [latest review](REVIEW.md#cross-stream-verification) separates measured
+coverage from the remaining release decisions.
 
-| Workstream | Evidence at cd016f8 | What still limits release |
+| Workstream | Automated evidence | What still limits release |
 | --- | --- | --- |
-| [World generation](WORLD.md) | [Generation tests](src/checks/generation.rs) cover seams, visit order and eviction. The [last sweep](REVIEW.md#journey-api-and-shore-verification--2026-12-18) verified 400 corridor routes. Shore supports cycling and fixed observation. | The sweep samples selected locations. Shore needs broader coverage and the corridor still has candidate sightline problems. |
-| [Scene rendering](SCENE.md) | [Experience tests](tests/experiences.rs) exercise owned samples, seek, contact and draw order. All 56 legacy comparison PNGs matched across the API change. | Anchor traces miss some visible edge jumps. CPU measurements leave live terminal and browser pacing unverified. |
-| [Graphics](GRAPHICS.md) | [Regional silhouettes and houses](REVIEW.md#four-world-silhouette-pass), water shading, reeds and a shuttle are in place. [Sequence review](REVIEW.md#plan-verification--2026-12-18) produced 160 sequences and classified only a selection visually. | No completed normal-speed assessment across the four routes, sizes and weather transitions. Repeatable frames can still flicker, hide the subject or feel repetitive. |
+| [World generation](WORLD.md) | Corridor seams, support, eviction and Shore cycling and lookout checks across 400 seed and region pairs | Broader Shore seam coverage and classification of recurring blocked views |
+| [Scene rendering](SCENE.md) | Projected tracks, exact Shore frame replay, metro depth order and matched 30/60 Hz bay samples | Other moving silhouettes, transfers and sustained host pacing |
+| [Graphics](GRAPHICS.md) | Water visibility and contrast across the same routes, two-size regional fixtures, ferry and sign measurements after occlusion | Normal-speed review of regional identity, weather, legibility and fatigue |
 
-**Start with [the review queue](NEXT.md).** Give the first normal-speed
-review to graphics. Let the observed problem determine which stream makes
-the first code change. Keep the train endless and silent by default. Use
-cycling and lookout to separate travel motion from changes in the landscape.
+Start with [the review queue](NEXT.md). Preserve the endless silent train
+default. Use cycling and lookout to separate travel motion from changes
+in the landscape.
 
 ## Ownership
 

@@ -436,3 +436,62 @@ needs a longer reveal remains open for normal-speed playback.
   `target/plan-review/gfx/`. Use the [queue](NEXT.md) to repeat the captures.
   Review used sampled frames and contact sheets. Live playback and the
   full station sequence remain open.
+
+## Cross-stream verification
+
+December 29, 2026 · generation 3 · Apple Silicon macOS · compared with
+1231dc3. The common baseline is a reproducible route, a repeatable scene
+and a measurable final image on the same inputs. Physical playback remains
+a separate release decision.
+
+### Coverage
+
+The [sweep](CONTRIBUTING.md#isolated-world-review) verified seeds 0–99
+in each region. It checked 12 corridor locations per route, the first
+water landmark at one-second intervals from −15 to +15 s and both Shore
+observers at 14 s. All 800 Shore samples replayed identical tracks and RGB
+after eviction and a backward seek. All 400 routes had at least one Window
+sample with 288 changed water pixels and 28 strong pixels at 320×180.
+Strong means at least one channel changed by 16 or more on omission.
+These thresholds are scouting aids. They cannot establish sustained visibility.
+
+| Region | Routes meeting both thresholds | Longest run below 288 pixels |
+| --- | ---: | ---: |
+| Alpine | 100/100 | 6 samples |
+| Cyberpunk | 100/100 | 13 samples |
+| Komorebi | 100/100 | 3 samples |
+| Nordlys | 100/100 | 5 samples |
+
+### Decisions
+
+- **Komorebi** — Project the local channel direction once for both hull
+  and reflection. Narrow the wake toward its tail and soften distant
+  reflected highlights. Window 1984 from 408 s and 1985 from 413 s ran
+  for ten seconds each at 30 Hz warm and 60 Hz cold. All 600 shared ticks
+  matched on scene, subject bounds, map and RGB. On 1984 the shuttle
+  contributes pixels for 321 ticks at 60 Hz before the passing train
+  interrupts it three times for 36, 41 and 36 ticks. Keep this occlusion.
+  On 1985 it contributes throughout the 600 ticks.
+- **Cyberpunk** — The elevated line used to cover Market Station lettering.
+  Insert it in depth order using its existing parallax. Both reference
+  signs read clearly in Window during dwell. Retain the Driver view as a
+  control. Seed 31 still needs a decision about the length of the canal
+  reveal. The station fix leaves the geography unchanged.
+- **Alpine** — On seed 24 at 1830.996 s, the lake blended into the dark
+  bank. None of the 31 samples had a strong water pixel. Reflect cool snow
+  tones on clear nights, fading with cloud cover. The center now has
+  152 strong pixels out of 1,635 changed. Keep the daytime lake as control.
+- **Nordlys** — Retain the harbor and headland. The largest tile change in
+  the sequence run occurred in Driver on 1985 at 247.226–247.326 s.
+  A nearby catenary pole moves across the tile. The ridge remains continuous.
+
+### Verification and limits
+
+127 active Rust tests passed, plus all eight ignored tests in release mode
+and seven Python review tests. The sequence runner exported 160 sequences
+and 295 event frames across eight route timelines. Inspection used selected
+contact sheets and per-tick measurements. The report overlay was checked
+with a Node canvas stub. Local evidence lives in `target/plan-review/parity/`
+under `verified`, `sequences` and the per-seed cadence directories.
+Use [NEXT.md](NEXT.md) for reproduction. Full normal-speed viewing,
+physical display pacing and hardware listening remain open.

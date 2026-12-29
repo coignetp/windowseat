@@ -216,6 +216,7 @@ def report(out, case, before=None, loop=False):
                 nearby_water_landmarks=landmarks[:3],
             )
         if case["stage"] == "motion":
+            item["subjects"] = row.get("subjects", {})
             item["mean"] = row.get("mean_delta", 0)
         if "world" in row:
             item["banks"] = row["world"]["banks"]
@@ -241,6 +242,9 @@ def report(out, case, before=None, loop=False):
             }
         data.append(item)
     if case["stage"] == "motion":
+        save(out / "subjects.json", [
+            {"time": frame["t"], "subjects": frame["subjects"]} for frame in data
+        ])
         # Keep the original manifest and input history. The interval focuses
         # review on the largest adjacent changes without discarding warm-up.
         peaks = sorted(range(1, len(data)), key=lambda i: -data[i]["mean"])[:10]
@@ -414,6 +418,18 @@ def sweep(count, path):
         out / "ranking.json",
         sorted(rows, key=lambda x: -(x["opening"] or {}).get("blocked_samples", -1)),
     )
+    for world in sorted({row["world"] for row in rows}):
+        routes = [row for row in rows if row["world"] == world]
+        readable = sum(
+            any(
+                sample["pixels"] >= opening["threshold_pixels"]
+                and sample["strong"] >= 320 * 180 // 2000
+                for sample in opening["water_footprints"]
+            )
+            for route in routes
+            if (opening := route["opening"])
+        )
+        print(f"{world}: {readable}/{len(routes)} with a water sample above both thresholds")
     print(out, len(rows), "routes verified")
 
 

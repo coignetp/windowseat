@@ -478,6 +478,8 @@ pub fn bridge(
     }
 }
 
+pub(crate) const METRO_PARALLAX: f64 = 0.5;
+
 /// A separate elevated city line: viaduct, pillars and a moving metro train.
 /// Its car motion follows journey time, while the infrastructure remains tied
 /// to the route window rather than to individual render calls.
@@ -490,7 +492,7 @@ pub fn cyberpunk_railway(c: &mut Canvas, light: Light, seconds: f64, travel: f64
     c.rect(0, deck_y, WIDTH, 2, edge);
     c.rect(0, deck_y + 8, WIDTH, 2, rail);
     // The deck and cars share a depth between the skyline and near track.
-    let shift = travel * 0.5;
+    let shift = travel * METRO_PARALLAX;
     let first = (24.0 - shift).round().rem_euclid(72.0) as i32;
     for x in (first - 72..WIDTH + 3).step_by(72) {
         c.rect(x, deck_y + 9, 6, 74, concrete);

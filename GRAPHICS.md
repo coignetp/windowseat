@@ -7,6 +7,10 @@ Regional houses, ridges, water colors, weather and the Komorebi shuttle
 already have [capture evidence](REVIEW.md#living-landscape). Decide which
 images still need work by watching the transitions between them.
 
+The [cross-stream review](REVIEW.md#cross-stream-verification) covers
+the first automated checks for water contrast, wake taper and platform
+sign visibility. Use these to locate an interruption before watching it.
+
 ## G1. Establish the visual baseline
 
 1. Watch Komorebi 1984 from 401.878 to 425.513 s at normal speed with

@@ -53,6 +53,31 @@ class Review(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_visible_subjects_survive_scaling_and_distinguish_occlusion(self):
+        for size in ("320x180", "480x270"):
+            def subjects(name, **options):
+                capture = review.capture(
+                    case(name, size=size, stage="motion", **options),
+                    self.root / (name + size + str(options.get("around", ""))),
+                )
+                return review.load(capture / "subjects.json")[1]["subjects"]
+
+            ferry = subjects("bay")
+            key, = ferry
+            self.assertTrue(key.startswith("ferry-"))
+            self.assertGreater(ferry[key]["strong"], 32)
+            self.assertEqual(
+                subjects("bay", around=413.9)[key],
+                dict(bounds=None, pixels=0, strong=0),
+            )
+            self.assertGreater(subjects("bay", around=415.9)[key]["pixels"], 0)
+            sign = subjects("station", world="cyberpunk", seed=1985)["station-1"]
+            left, top, right, bottom = sign["bounds"]
+            # The board and two narrow legs occupy just over a third of
+            # their bounding box. A metro pillar through the board breaks it.
+            area = (right - left + 1) * (bottom - top + 1)
+            self.assertGreater(sign["pixels"] / area, 0.34)
+
     def test_matrix(self):
         for name in review.load(review.ROOT / "tests/water_pins.json"):
             world, seed = name.split("-")
