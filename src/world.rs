@@ -80,7 +80,7 @@ pub fn noise(seed: u64, x: f64) -> f64 {
     let left = x.floor() as i64;
     let a = unit(seed ^ left as u64) as f64;
     let b = unit(seed ^ left.wrapping_add(1) as u64) as f64;
-    a + (b - a) * smooth(x.fract().rem_euclid(1.0))
+    a + (b - a) * smooth(x - x.floor())
 }
 
 define_kinds!(FeatureKind {

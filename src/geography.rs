@@ -140,14 +140,18 @@ impl Section {
         };
         let ramp = (bank / self.bank_run).clamp(0.0, 1.0);
         let rise = smooth(across / if far > 0.0 { 180.0 } else { 124.0 });
-        let (hill, fold) = if rise > 0.0 && self.relief > 3.0 {
-            let backbone = noise(map.key ^ 0x8de9, point.x / 266.0 + point.z / 156.0);
-            let folds = noise(map.key ^ 0xd7e2, point.x / 154.0 - point.z / 63.0);
-            ((0.32 + 0.68 * backbone) * self.uplift, folds)
-        } else {
-            (0.0, 0.0)
-        };
         let ground = self.grade * smooth(ramp);
+        let cliff = 4.0 * ramp * (1.0 - ramp) * (self.grade / self.bank_run * 2.35).min(1.0);
+        // Flat banks need neither the hill profile nor its three modulation fields.
+        if rise == 0.0 || self.relief <= 3.0 {
+            return Elevation {
+                meters: ground,
+                rock: cliff.clamp(0.0, 1.0) as f32,
+            };
+        }
+        let backbone = noise(map.key ^ 0x8de9, point.x / 266.0 + point.z / 156.0);
+        let fold = noise(map.key ^ 0xd7e2, point.x / 154.0 - point.z / 63.0);
+        let hill = (0.32 + 0.68 * backbone) * self.uplift;
         let rough = if far > 0.0 { 0.76 } else { 1.0 };
         // Let broad, independently keyed landforms modulate the local folds.
         // Sampling both route and cross-track coordinates gives the banks
@@ -157,7 +161,6 @@ impl Section {
         let spur = noise(map.key ^ 0x931a_0c57, point.x / 520.0 + point.z / 190.0);
         let landform = 0.48 + massif * 0.70 + (spur - 0.5) * 0.18;
         let hills = self.relief * rise * (hill * landform + fold * 0.27) * rough;
-        let cliff = 4.0 * ramp * (1.0 - ramp) * (self.grade / self.bank_run * 2.35).min(1.0);
         let stone = (hills / 46.0).clamp(0.0, 1.0) * (0.25 + fold * 0.62);
         Elevation {
             meters: ground + hills,

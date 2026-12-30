@@ -538,3 +538,31 @@ report an output device name, and this session could not assess the samples
 by hearing them. Hardware listening remains open. The WAVs are
 `target/plan-review/hosts/clear-listening.wav` and
 `target/plan-review/hosts/drizzle-listening.wav`.
+
+## Terrain CPU profile and native throughput
+
+A two-second macOS sample of the seed 1984 walk benchmark attributed 689
+leaf samples to the two elevation routines and 497 to projection rendering.
+Flat banks can skip the hill modulation fields. Native frames distribute
+terrain columns over up to four threads, including the caller. Wasm keeps
+one partition.
+
+Local Apple Silicon release measurements against 36b6536, median of three
+alternating runs per binary with `MODE --world WORLD --seed 1984 --benchmark 100`.
+Generation times are milliseconds per frame. Throughput includes 960×540
+scaling and Zlib Kitty encoding to /dev/null. Live terminal playback and
+browser speed remain unmeasured.
+
+| Mode and world | Generation before → after | Generation p95 before → after | Frames/s before → after |
+|---|---:|---:|---:|
+| Train Komorebi | 4.32 → 1.69 | 4.53 → 1.78 | 176 → 327 |
+| Walk Alpine | 11.09 → 3.66 | 11.24 → 3.78 | 75 → 167 |
+| Drive Nordlys | 10.51 → 2.84 | 10.89 → 2.97 | 83 → 227 |
+| Sail Cyberpunk | 4.61 → 1.88 | 4.81 → 1.96 | 177 → 346 |
+| Cycle Komorebi | 9.38 → 3.11 | 9.62 → 3.25 | 88 → 200 |
+| Lookout Alpine | 9.23 → 3.24 | 9.51 → 3.40 | 89 → 190 |
+
+Uncapped CPU utilization rose from about 100% to 168–225% across cores.
+All 24 native PNG comparisons matched exactly, crossing the six modes above
+with Komorebi, Alpine, Nordlys and Cyberpunk in that order, seed 1984,
+starting at zero seconds and advancing 13 seconds per case.

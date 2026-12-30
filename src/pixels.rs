@@ -95,6 +95,28 @@ impl Canvas {
         self.terrain_depth.fill(f32::INFINITY);
     }
 
+    // Each worker owns disjoint row slices across all three buffers.
+    pub fn terrain_stripes(&mut self, count: usize) -> Vec<TerrainStripe<'_>> {
+        assert_eq!(WIDTH as usize % count, 0);
+        let width = WIDTH as usize / count;
+        let mut stripes: Vec<_> = (0..count)
+            .map(|i| TerrainStripe {
+                start: i * width,
+                width,
+                rows: Vec::with_capacity(HEIGHT as usize),
+            })
+            .collect();
+        for (i, ((pixels, depth), water)) in self.pixels.chunks_exact_mut(width)
+            .zip(self.terrain_depth.chunks_exact_mut(width))
+            .zip(self.water.chunks_exact_mut(width))
+            .enumerate()
+        {
+            stripes[i % count].rows.push(TerrainRow { pixels, depth, water });
+        }
+        stripes
+    }
+
+    #[cfg(test)]
     pub fn terrain_column(
         &mut self,
         x: i32,
@@ -103,14 +125,7 @@ impl Canvas {
         distance: f32,
         color: Option<Color>,
     ) {
-        for y in top.max(0)..bottom.min(HEIGHT) {
-            let i = (y * WIDTH + x) as usize;
-            self.terrain_depth[i] = distance;
-            self.water[i] = color.is_none();
-            if let Some(color) = color {
-                self.pixels[i] = color;
-            }
-        }
+        self.terrain_stripes(1)[0].terrain_column(x as usize, top, bottom, distance, color);
     }
 
     /// Reflections lie on the water surface, closer than the hull. Draw
@@ -259,6 +274,37 @@ impl Canvas {
                 .enumerate()
             {
                 pixel.copy_from_slice(&row[dx * WIDTH as usize / w as usize]);
+            }
+        }
+    }
+}
+
+pub struct TerrainStripe<'a> {
+    pub start: usize,
+    pub width: usize,
+    pub rows: Vec<TerrainRow<'a>>,
+}
+
+pub struct TerrainRow<'a> {
+    pub pixels: &'a mut [Color],
+    pub depth: &'a mut [f32],
+    pub water: &'a mut [bool],
+}
+
+impl TerrainStripe<'_> {
+    pub fn terrain_column(
+        &mut self,
+        column: usize,
+        top: i32,
+        bottom: i32,
+        distance: f32,
+        color: Option<Color>,
+    ) {
+        for line in &mut self.rows[top as usize..bottom as usize] {
+            line.depth[column] = distance;
+            line.water[column] = color.is_none();
+            if let Some(v) = color {
+                line.pixels[column] = v;
             }
         }
     }

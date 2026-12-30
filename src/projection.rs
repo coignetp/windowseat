@@ -504,6 +504,41 @@ fn paint_terrain(
     seconds: f64,
 ) {
     c.begin_terrain();
+    #[cfg(target_arch = "wasm32")]
+    let workers = 1;
+    #[cfg(not(target_arch = "wasm32"))]
+    let workers = {
+        static WORKERS: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| {
+            std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
+        });
+        *WORKERS
+    };
+
+    let mut stripes = c.terrain_stripes(workers);
+    let paint = |stripe| paint_stripe(stripe, view, district, colors, light, layers, seconds);
+    let first = stripes.pop().unwrap();
+    if stripes.is_empty() {
+        paint(first);
+        return;
+    }
+    std::thread::scope(|scope| {
+        for stripe in stripes {
+            scope.spawn(move || paint(stripe));
+        }
+        paint(first);
+    });
+}
+
+fn paint_stripe(
+    mut stripe: crate::pixels::TerrainStripe<'_>,
+    view: &View,
+    district: &District,
+    colors: &GroundColors,
+    light: Light,
+    layers: crate::render::Layers,
+    seconds: f64,
+) {
+    let stone = mix(colors.stone, colors.soil, 0.28);
     let mut ceiling = [HEIGHT; WIDTH as usize];
     let mut depth = view.near;
     while depth < 1450.0 {
@@ -513,11 +548,11 @@ fn paint_terrain(
         let texture = Texture::new((depth / view.focal * projected).sqrt());
         let along_track =
             (view.sin.abs() < 1e-8).then(|| district.map.section(view.eye.x + view.cos * depth));
-        for (column, end) in ceiling.iter_mut().enumerate() {
+        for (column, end) in ceiling[..stripe.width].iter_mut().enumerate() {
             if *end == 0 {
                 continue;
             }
-            let point = view.ray(depth, column as i32);
+            let point = view.ray(depth, (stripe.start + column) as i32);
             let section = along_track.unwrap_or_else(|| district.map.section(point.x));
             let height = district.elevation(point, section);
             let row = view.project_height(height.meters, depth).max(0);
@@ -525,8 +560,11 @@ fn paint_terrain(
                 continue;
             }
             let color = colors.at(point, section, district, texture).map(|color| {
-                let stone = mix(colors.stone, colors.soil, 0.28);
-                let surface = mix(color, stone, height.rock * 0.58);
+                let surface = if height.rock > 0.0 {
+                    mix(color, stone, height.rock * 0.58)
+                } else {
+                    color
+                };
                 let shade = if height.rock > 0.045 {
                     let (sun_x, sun_z) = light.sun_direction;
                     let toward_sun = Point {
@@ -549,17 +587,23 @@ fn paint_terrain(
                 };
                 let air = if shade >= 0.0 { light.horizon } else { light.dusk };
                 let direct = light.sunlight * (1.0 - light.cover * 0.62) * (1.0 - light.fog * 0.48);
-                let surface = mix(surface, air, shade.abs() * (0.10 + direct * 0.24));
+                let surface = if shade == 0.0 {
+                    surface
+                } else {
+                    mix(surface, air, shade.abs() * (0.10 + direct * 0.24))
+                };
                 let tree_line = match district.region {
                     Region::Alpine => 41.0,
                     Region::Nordlys => 34.0,
                     _ => f64::INFINITY,
                 };
                 let dusting = ((height.meters - tree_line) / 18.0).clamp(0.0, 1.0) as f32;
-                light.haze(
-                    mix(surface, colors.snow, dusting * 0.55),
-                    haze,
-                )
+                let surface = if dusting > 0.0 {
+                    mix(surface, colors.snow, dusting * 0.55)
+                } else {
+                    surface
+                };
+                light.haze(surface, haze)
             });
             // Only exposed water retains the sky backdrop. Opaque terrain and
             // the subsequent depth-tested sprite pass mask these reflections.
@@ -573,7 +617,8 @@ fn paint_terrain(
                 };
                 let shadow = (1.0 - smooth(edge / extent)) as f32;
                 for y in row..*end {
-                    c.blend(column as i32, y, shade, 0.26 * shadow);
+                    let pixel = &mut stripe.rows[y as usize].pixels[column];
+                    *pixel = mix(*pixel, shade, 0.26 * shadow);
                 }
             }
             if layers.water && color.is_none() && district.region != Region::Komorebi {
@@ -604,11 +649,18 @@ fn paint_terrain(
                 };
                 if intensity > 0.0 {
                     for y in row..*end {
-                        c.blend(column as i32, y, tint, intensity * glint);
+                        let pixel = &mut stripe.rows[y as usize].pixels[column];
+                        *pixel = mix(*pixel, tint, intensity * glint);
                     }
                 }
             }
-            c.terrain_column(column as i32, row, *end, depth as f32, color.map(|v| if layers.terrain { v } else { rgb(0x15151c) }));
+            stripe.terrain_column(
+                column,
+                row,
+                *end,
+                depth as f32,
+                color.map(|v| if layers.terrain { v } else { rgb(0x15151c) }),
+            );
             *end = row;
         }
         // Resolve thin road and platform markings even with a distant lens.
@@ -616,13 +668,13 @@ fn paint_terrain(
     }
     // Beyond the sampled terrain, continue the distant bank to the skyline.
     // Leaving the water backdrop exposed here creates a second, floating lake.
-    for (column, &end) in ceiling.iter().enumerate() {
+    for (column, &end) in ceiling[..stripe.width].iter().enumerate() {
         if end > HORIZON && end < HEIGHT {
-            let distant = c.pixels[end as usize * WIDTH as usize + column];
-            let sky = c.pixels[HORIZON as usize * WIDTH as usize + column];
+            let distant = stripe.rows[end as usize].pixels[column];
+            let sky = stripe.rows[HORIZON as usize].pixels[column];
             for y in HORIZON..end {
                 let fraction = (y - HORIZON) as f32 / (end - HORIZON) as f32;
-                c.dot(column as i32, y, mix(sky, distant, fraction));
+                stripe.rows[y as usize].pixels[column] = mix(sky, distant, fraction);
             }
         }
     }
@@ -870,6 +922,39 @@ mod tests {
     use super::*;
     use crate::simulation::Ride;
     use crate::world::World;
+
+    #[test]
+    fn terrain_partitions_preserve_color_depth_and_water_at_every_column() {
+        let ride = Ride::default();
+        let mut world = World::new(ride.seed, ride.region);
+        let scene = Scene::sample(&mut world, &ride);
+        let district = &scene.district;
+        let view = View::new(scene.pose, Mode::Train, Camera::Landscape, district);
+        let light = view.lighting(scene.light);
+        let colors = GroundColors::new(district.region, light, scene.weather);
+        let draw = |count| {
+            let mut canvas = Canvas::new();
+            canvas.begin_terrain();
+            for stripe in canvas.terrain_stripes(count) {
+                paint_stripe(
+                    stripe, &view, district, &colors, light, crate::render::Layers::ALL,
+                    scene.seconds,
+                );
+            }
+            canvas
+        };
+        let mut reference = draw(1);
+        let full = reference.terrain_stripes(1).pop().unwrap();
+        for count in 2..=4 {
+            let mut split = draw(count);
+            let actual = split.terrain_stripes(1).pop().unwrap();
+            for (a, b) in actual.rows.iter().zip(&full.rows) {
+                assert_eq!(a.pixels, b.pixels);
+                assert_eq!(a.depth, b.depth);
+                assert_eq!(a.water, b.water);
+            }
+        }
+    }
 
     #[test]
     fn broadside_cameras_share_forward_and_landscape_screen_directions() {
