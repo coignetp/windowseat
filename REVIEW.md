@@ -599,3 +599,37 @@ sizes changed by −1.3% to +2.1%. Terminal display speed remains unmeasured.
 Native exports matched byte for byte for all six cameras across four worlds
 at seed 1984, advancing by 13 seconds per case. The compression test decodes
 the stream and compares its full contents after worker and size changes.
+
+## Five-priority implementation pass · 2026-12-30
+
+This pass adds one concrete improvement in each priority area.
+
+- **Performance:** native live playback defaults to two Rayon workers. Set
+  `RAYON_NUM_THREADS` to choose another positive limit. Benchmarks remain
+  uncapped. Four alternating 240-frame Komorebi train-window runs at 960×540
+  measured median p50 generation/encoding times of 2.43/1.12 ms with two
+  workers and 1.72/0.68 ms with four. Reported CPU averaged 135% and 217%,
+  respectively. The two-worker path retains over 8× the 30 fps target in
+  benchmark throughput. These measurements write Kitty packets to `/dev/null`
+  and do not measure terminal display cost.
+- **Scene rendering:** carriage-view scenery now has deterministic, bounded
+  one-pixel suspension movement while the train is moving. Movement fades to
+  zero at a stop and stays within the window aperture. Tests cover pixel
+  offsets and preservation of the frame around the aperture.
+- **Graphics:** train-window reflections use each region's palette and fade
+  out in daylight or heavy fog. Pixel tests verify daylight is unchanged,
+  nighttime reflections appear and regional colors differ.
+- **World generation:** ground-cover density now varies across both route and
+  cross-track coordinates to form seeded patches. Its candidate IDs and
+  positions remain stable across overlapping queries and chunk boundaries.
+- **Train experience:** the carriage view uses the suspension pose, with the
+  frame and cabin kept still. The existing pause, station and camera layout
+  checks remain in the suite.
+
+Verification passed with `cargo test --locked` (113 library, 17 binary and 8
+experience tests), `cargo test --release --locked -- --include-ignored`,
+`bash tests/release.sh`, `bash scripts/build-wasm.sh`, `node tests/viewer.mjs`
+and `python3 tests/world_review_smoke.py`. The release script exercised the
+PTY, save/resume and 30-minute simulated journey. The benchmark reports CPU
+workload and throughput rather than measured on-screen cadence. The live
+visual decisions listed in [NEXT.md](NEXT.md) remain open for review.

@@ -12,7 +12,7 @@ coverage from the remaining release decisions.
 | [Scene rendering](SCENE.md) | Projected tracks, exact Shore frame replay, metro depth order and matched 30/60 Hz bay samples | Other moving silhouettes, transfers and sustained host pacing |
 | [Graphics](GRAPHICS.md) | Water visibility and contrast across the same routes, two-size regional fixtures, ferry and sign measurements after occlusion | Normal-speed review of regional identity, weather, legibility and fatigue |
 
-Start with [the review queue](NEXT.md). Preserve the endless silent train
+Start with [the station queue](NEXT.md). Preserve the endless silent train
 default. Use cycling and lookout to separate travel motion from changes
 in the landscape.
 
@@ -36,15 +36,31 @@ Cycling, lookout, Shore and schema 1 playback already ship in the codebase.
 
 ## Delivery order
 
-Each row ends in a review decision. The columns can proceed together using
-the same recorded inputs. The IDs link work here to the detailed plans.
+The first milestone is a reliable arrival, stop and departure at Hinode
+Harbor and Market Station. [P0 and P1](STATIONS.md) describe the station
+work. [P2 through P6](JOURNEY.md) cover the rest of the ride. Each row
+produces a reviewable result. The W, S and G links below describe how to
+verify it.
 
-| Milestone | World generation | Scene rendering | Graphics | Exit evidence |
-| --- | --- | --- | --- | --- |
-| 1 · Explain the view | W1 map bay and canal | S1 align traces and replay | G1 watch both openings | Annotated reference clips, quiet control and a decision for Cyberpunk 31 |
-| 2 · Finish one journey | W2 prove support and sightlines | S2 prove continuous motion | G2 finish Komorebi through departure | Two seeds, both sizes, a tracked subject and a clean stop. Every change has an unchanged control |
-| 3 · Cover the product | W3 extend regional and Shore checks | S3 verify time, transfers and hosts | G3–G4 review regional identity and weather | Eight two-leg route reviews, Shore comparisons, recorded defects and regression cases |
-| 4 · Qualify release | W4 sweep and compatibility | S4 measure sustained delivery | G5 approve live playback | [Release matrix](RIDE.md#verification-and-release), results and unresolved issues in [REVIEW.md](REVIEW.md) |
+| Iteration | Priority and dependency | World generation | Scene rendering | Graphics | Exit evidence |
+| --- | --- | --- | --- | --- | --- |
+| 1 | P0 · Start now with P5 baseline | One station layout, support and access | Stop position, depth and aperture | Name and platform visibility | Two complete reference stops, regional matrix and per-fault regressions |
+| 2 | P1 · After shared layout | Four sizes with valid track connections | Shared bounds and lighting anchors | Regional architecture | 16 region and size combinations plus natural distribution |
+| 3 | P1 · After boarding checks | Actor paths and reserved door space | Dwell timeline, boarding and cues | Passengers, boards and weather details | Short and long dwell replays including seek and pause |
+| 4 | P2 · After stable stops | Track geometry and tunnel portals | Braking, wheel contact and Director | Tunnel lighting and suspension | Continuous 30-minute ride and dense arrival |
+| 5 | P3 · After station entrances | Streets, parcels and banks | Opening and obstruction traces | Settlement transitions | Connected entrances and reviewed bay and canal clips |
+| 6 | P4 · After stable geometry | Material identity and exposure | Distance detail and lighting | Textures, weather and atmosphere | Paired motion clips at both sizes in four regions |
+| 7 | P5 · Measure throughout | Bounded site and chunk caches | Profile, cull and pace output | Compare optimized frames | Stage timings, physical host results and 60-minute memory trace |
+| 8 | P6 · After site and performance checks | Regional networks and landmarks | Long transitions and compatibility | Seasonal and regional variants | Natural seeds, controls and full release review |
+
+## Existing verification work
+
+| Scope | World generation | Scene rendering | Graphics |
+| --- | --- | --- | --- |
+| Reference cases | [W1](WORLD.md) map bay and canal | [S1](SCENE.md) align traces and replay | [G1](GRAPHICS.md) watch both openings |
+| Complete journey | W2 support and sightlines | S2 continuous motion | G2 Komorebi through departure |
+| Product coverage | W3 regional and Shore checks | S3 time, transfers and hosts | G3–G4 regional identity and weather |
+| Release | W4 sweep and compatibility | S4 sustained delivery | G5 live playback |
 
 Use existing clips immediately. If a placement change moves a subject,
 repeat its scene and graphics checks before accepting the new composition.

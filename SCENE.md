@@ -2,6 +2,8 @@
 
 [Roadmap](PLAN.md) · [API contract](RENDERERS.md) · [Current queue](NEXT.md)
 
+**[Station priority](STATIONS.md)** — Trace the train, sign and shelter from approach through departure. Verify camera depth, static anchors at rest and replayable boarding. See the [subsequent journey work](JOURNEY.md).
+
 Turn a world and input history into a stable view at any journey time.
 The [sampler](src/experience.rs), [scene](src/scene.rs), [animation](src/animation.rs)
 and [renderer](src/render.rs) already support fixed and moving observers,

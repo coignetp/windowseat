@@ -48,6 +48,40 @@ impl Canvas {
         }
     }
 
+    /// Move the rendered view by a few pixels while extending edge pixels.
+    /// `layer_buffer` retains the scratch allocation across live frames.
+    pub fn offset_view(&mut self, dx: i32, dy: i32, bounds: (i32, i32, i32, i32)) {
+        if dx == 0 && dy == 0 {
+            return;
+        }
+        let (x, y, width, height) = bounds;
+        let left = x.clamp(0, WIDTH);
+        let top = y.clamp(0, HEIGHT);
+        let right = (x + width).clamp(0, WIDTH);
+        let bottom = (y + height).clamp(0, HEIGHT);
+        if left >= right || top >= bottom {
+            return;
+        }
+        let area_width = (right - left) as usize;
+        let area_height = (bottom - top) as usize;
+        self.layer_buffer.resize(area_width * area_height, [0; 3]);
+        for row in 0..area_height {
+            let source = ((top as usize + row) * WIDTH as usize + left as usize)
+                ..((top as usize + row) * WIDTH as usize + right as usize);
+            self.layer_buffer[row * area_width..(row + 1) * area_width]
+                .copy_from_slice(&self.pixels[source]);
+        }
+        for y in top..bottom {
+            let source_y = (y - dy).clamp(top, bottom - 1);
+            for x in left..right {
+                let source_x = (x - dx).clamp(left, right - 1);
+                let destination = (y * WIDTH + x) as usize;
+                let source = (source_y - top) as usize * area_width + (source_x - left) as usize;
+                self.pixels[destination] = self.layer_buffer[source];
+            }
+        }
+    }
+
     /// Composite a small animated layer without allocating a full second frame.
     pub fn layer(
         &mut self,
@@ -106,12 +140,18 @@ impl Canvas {
                 rows: Vec::with_capacity(HEIGHT as usize),
             })
             .collect();
-        for (i, ((pixels, depth), water)) in self.pixels.chunks_exact_mut(width)
+        for (i, ((pixels, depth), water)) in self
+            .pixels
+            .chunks_exact_mut(width)
             .zip(self.terrain_depth.chunks_exact_mut(width))
             .zip(self.water.chunks_exact_mut(width))
             .enumerate()
         {
-            stripes[i % count].rows.push(TerrainRow { pixels, depth, water });
+            stripes[i % count].rows.push(TerrainRow {
+                pixels,
+                depth,
+                water,
+            });
         }
         stripes
     }
@@ -264,7 +304,9 @@ impl Canvas {
         }
         // The default terminal resolution doubles both axes exactly.
         if (width, height) == (2 * WIDTH as u32, 2 * HEIGHT as u32) {
-            for (row, pair) in self.pixels.chunks_exact(WIDTH as usize)
+            for (row, pair) in self
+                .pixels
+                .chunks_exact(WIDTH as usize)
                 .zip(target.chunks_exact_mut(2 * stride))
             {
                 let (top, bottom) = pair.split_at_mut(stride);
@@ -324,5 +366,50 @@ impl TerrainStripe<'_> {
                 line.pixels[column] = v;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offset_view_shifts_pixels_and_extends_the_edges() {
+        let mut canvas = Canvas::new();
+        for (index, pixel) in canvas.pixels.iter_mut().enumerate() {
+            *pixel = [(index % 256) as u8, 0, 0];
+        }
+        canvas.offset_view(1, -1, (0, 0, WIDTH, HEIGHT));
+        assert_eq!(canvas.pixels[0], [(WIDTH as usize % 256) as u8, 0, 0]);
+        assert_eq!(canvas.pixels[1], [(WIDTH as usize % 256) as u8, 0, 0]);
+        assert_eq!(
+            canvas.pixels[(HEIGHT as usize - 1) * WIDTH as usize],
+            canvas.pixels[(HEIGHT as usize - 1) * WIDTH as usize + 1]
+        );
+        let moved = canvas.pixels.clone();
+        canvas.offset_view(0, 0, (0, 0, WIDTH, HEIGHT));
+        assert_eq!(canvas.pixels, moved);
+    }
+
+    #[test]
+    fn bounded_view_offset_leaves_the_carriage_frame_untouched() {
+        let mut canvas = Canvas::new();
+        for (index, pixel) in canvas.pixels.iter_mut().enumerate() {
+            *pixel = [(index % 251) as u8, 0, 0];
+        }
+        let original = canvas.pixels.clone();
+        canvas.offset_view(1, 0, (10, 10, 20, 20));
+        assert_eq!(
+            canvas.pixels[(10 * WIDTH + 9) as usize],
+            original[(10 * WIDTH + 9) as usize]
+        );
+        assert_eq!(
+            canvas.pixels[(10 * WIDTH + 11) as usize],
+            original[(10 * WIDTH + 10) as usize]
+        );
+        assert_eq!(
+            canvas.pixels[(11 * WIDTH + 30) as usize],
+            original[(11 * WIDTH + 30) as usize]
+        );
     }
 }

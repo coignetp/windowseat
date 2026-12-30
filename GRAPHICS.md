@@ -2,6 +2,8 @@
 
 [Roadmap](PLAN.md) · [Current queue](NEXT.md) · [Ride review](RIDE.md)
 
+**[Station priority](STATIONS.md)** — Review sign readability and platform framing before expanding regional silhouettes, passengers and weather details. See the [subsequent journey work](JOURNEY.md).
+
 The first priority is a subject the eye can follow through a moving window.
 Regional houses, ridges, water colors, weather and the Komorebi shuttle
 already have [capture evidence](REVIEW.md#living-landscape). Decide which

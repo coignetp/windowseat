@@ -1,9 +1,33 @@
 # Implementation queue
 
-Follow the [three-stream roadmap](PLAN.md). Start with a visual decision
-on two existing routes. No API extraction or new preset is needed to begin.
+## Now · Reproduce a complete station visit
 
-## Now · Explain two openings
+Follow [iteration 1](PLAN.md#delivery-order) and the [station plan](STATIONS.md).
+Start with Hinode Harbor and Market Station. Use the actual timetable for
+each seed. The commands below capture the existing station event. Extend
+the exporter for the full visit in task 0.1.
+
+```sh
+python3 scripts/world_review.py run station --world komorebi --seed 1984 --camera window --stage world
+python3 scripts/world_review.py run station --world komorebi --seed 1984 --camera window --stage motion --passes
+python3 scripts/world_review.py run station --world cyberpunk --seed 1984 --camera window --stage motion --passes
+```
+
+- [ ] **0.1** Capture approach through departure and record the first
+  reproducible fault or a pass. Include [P5 baseline timings](JOURNEY.md#p5--performance-and-resources).
+- [ ] **0.2** Share the station layout between scenery, ground support,
+  shadows and lighting. Compare generation 3 anchors before and after.
+- [ ] **0.3** Verify footprints, access and boarding alignment. Fix confirmed
+  conflicts and retain the failing cases.
+- [ ] **0.4** Check camera framing, depth and name readability. Run the
+  [station matrix](STATIONS.md#verification-matrix) and log results.
+- [ ] **P1** Build the four layout sizes, regional artwork and boarding
+  sequence in that order. Continue with [P2–P6](JOURNEY.md).
+
+## Explain two openings
+
+Keep these scenes as controls for station changes and finish their visual
+review during P3.
 
 The [automated baseline](REVIEW.md#cross-stream-verification) covers
 all four regions. Use the motion report's Anchors control to compare
@@ -41,7 +65,7 @@ comparing. Use the [ride checklist](RIDE.md) for uninterrupted playback.
 - [ ] Record one decision per scene in [REVIEW.md](REVIEW.md). Assign the
   first reproducible issue to its stream and keep the other scene as a control.
 
-## Next · Close one complete journey
+## Close one complete journey
 
 1. [W2](WORLD.md) checks bank, bridge and boat support. [S2](SCENE.md)
    compares the projected outline and wake at 30 and 60 Hz. [G2](GRAPHICS.md)
@@ -53,7 +77,7 @@ comparing. Use the [ride checklist](RIDE.md) for uninterrupted playback.
    Include a fixed lookout, a paused sample and the moving train. Keep a
    regression test for every corrected fault.
 
-## Then · Expand coverage
+## Expand coverage
 
 - [ ] W3 extends the 14 s Shore cases across more seams, checks repeated arrangements and reports
   route outliers. Match all eight corridor water fixtures to reviewed clips.

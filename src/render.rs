@@ -311,6 +311,10 @@ impl Renderer {
             atmosphere::precipitation(c, weather, light, scene.district.map.key, seconds);
         }
         c.checkpoint("weather");
+        if mode == Mode::Train && camera == Camera::Carriage {
+            let (dx, dy) = crate::animation::train_suspension(seconds, scene.pose.speed);
+            c.offset_view(dx, dy, (84, 36, 312, 147));
+        }
         if !self.layers.carriage {
             return;
         }
@@ -320,12 +324,14 @@ impl Renderer {
                 if self.layers.atmosphere {
                     atmosphere::glass_rain(c, weather, light, seconds);
                 }
+                views::window_reflections(c, light, seconds, seed, region);
             }
             (Camera::Carriage, Mode::Train) => {
                 if self.layers.atmosphere {
                     atmosphere::glass_rain(c, weather, light, seconds);
                 }
                 views::carriage(c, light, seconds);
+                views::window_reflections(c, light, seconds, seed, region);
             }
             (Camera::Driver, Mode::Train | Mode::Drive) => views::cab(c, light, mode),
             (Camera::Landscape | Camera::Driver, Mode::Sail) => views::bow(c, light, seconds),

@@ -109,6 +109,26 @@ pub struct Scenery {
     pub kind: SceneryKind,
 }
 
+/// Shared world-space anchors for the fixed parts of a station. Consumers
+/// use these coordinates for drawing, ground support, shelter and lighting.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StationLayout {
+    pub design: usize,
+    pub sign: Point,
+    pub shelter: Point,
+    pub lamps: [Point; 2],
+}
+
+pub fn station_layout(station: &transport::Station) -> StationLayout {
+    let design = station.number.rem_euclid(3) as usize;
+    StationLayout {
+        design,
+        sign: Point { x: station.x + 48.0, z: 7.2 },
+        shelter: Point { x: station.x + [17.0, 21.0, 19.0][design], z: 12.6 },
+        lamps: [-33.0, 44.0].map(|offset| Point { x: station.x + offset, z: 11.2 }),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SceneryKind {
     Station(i64),
@@ -118,7 +138,10 @@ pub enum SceneryKind {
     Lamp,
     Verge(u64),
     Buoy(bool),
-    BridgePost { next: Point, top: f64 },
+    BridgePost {
+        next: Point,
+        top: f64,
+    },
     WaterBridge {
         bridge_x: f64,
         next: Point,
@@ -290,7 +313,13 @@ impl World {
                 ],
                 Region::Cyberpunk => [
                     [LandmarkKind::City; 5],
-                    [LandmarkKind::Bridge, LandmarkKind::City, LandmarkKind::City, LandmarkKind::City, LandmarkKind::Bridge],
+                    [
+                        LandmarkKind::Bridge,
+                        LandmarkKind::City,
+                        LandmarkKind::City,
+                        LandmarkKind::City,
+                        LandmarkKind::Bridge,
+                    ],
                     [LandmarkKind::City; 5],
                 ],
             };
@@ -330,12 +359,17 @@ impl World {
         let key = self.key() ^ 0xc379_04db_73a2_ba81;
         let col = (center.x / STEP).floor() as i64;
         let row = (center.z / STEP).floor() as i64;
-        for i in col - 22..=col + 22 {
+        let mut columns = [(0_i64, 0_u64, 0.0_f64); 45];
+        for (slot, i) in (col - 22..=col + 22).enumerate() {
             let column = hash(key ^ i as u64);
-            // Leave intermittent clear stretches between dense patches.
-            let density = 0.30 + 0.58 * noise(key, i as f64 / 6.0);
-            for j in row - 22..=row + 22 {
+            // Broad seeded patches break up the old route-aligned bands.
+            columns[slot] = (i, column, 0.30 + 0.58 * noise(key, i as f64 / 6.0));
+        }
+        for j in row - 22..=row + 22 {
+            let cross_track = 0.60 + 0.58 * noise(key ^ 0x7d91_0473, j as f64 / 7.0);
+            for &(i, column, along_track) in &columns {
                 let id = hash(column ^ j as u64);
+                let density = (along_track * cross_track).clamp(0.10, 0.88);
                 if f64::from(unit(id)) >= density {
                     continue;
                 }
@@ -343,7 +377,8 @@ impl World {
                     x: i as f64 * STEP + 1.0 + 5.0 * f64::from(unit(id ^ 31)),
                     z: j as f64 * STEP + 1.0 + 5.0 * f64::from(unit(id ^ 73)),
                 };
-                if (point.x - center.x).powi(2) + (point.z - center.z).powi(2) <= 150.0_f64.powi(2) {
+                if (point.x - center.x).powi(2) + (point.z - center.z).powi(2) <= 150.0_f64.powi(2)
+                {
                     emit(point, id);
                 }
             }
@@ -357,44 +392,34 @@ impl World {
         let stations = self.stations(position.x);
         let mut objects = Vec::new();
         for station in &stations {
-            let design = station.number.rem_euclid(3) as usize;
+            let layout = station_layout(station);
+            let design = layout.design;
             objects.push(Scenery {
-                point: Point { x: station.x + 48.0, z: 7.2 },
+                point: layout.sign,
                 kind: SceneryKind::Station(station.number),
             });
             objects.push(Scenery {
-                point: Point {
-                    x: station.x + [17.0, 21.0, 19.0][design],
-                    z: 12.6,
-                },
+                point: layout.shelter,
                 kind: SceneryKind::Shelter(design),
             });
-            if self.region == Region::Komorebi {
-                let id = hash(map.key ^ station.number as u64 ^ 0x7d91);
-                let detail = match design {
-                    1 => Some((
-                        Point {
-                            x: station.x + 12.0,
-                            z: 10.1,
-                        },
-                        SceneryKind::Planter(id),
-                    )),
-                    2 => Some((
-                        Point {
-                            x: station.x + 56.0,
-                            z: 10.1,
-                        },
-                        SceneryKind::BicycleRack(id),
-                    )),
-                    _ => None,
-                };
-                if let Some((point, kind)) = detail {
-                    objects.push(Scenery { point, kind });
-                }
+            let id = hash(map.key ^ station.number as u64 ^ 0x7d91);
+            let detail = match design {
+                1 => Some((
+                    Point { x: station.x + 12.0, z: 10.1 },
+                    SceneryKind::Planter(id),
+                )),
+                2 => Some((
+                    Point { x: station.x + 56.0, z: 10.1 },
+                    SceneryKind::BicycleRack(id),
+                )),
+                _ => None,
+            };
+            if let Some((point, kind)) = detail {
+                objects.push(Scenery { point, kind });
             }
-            for x in [station.x - 33.0, station.x + 44.0] {
+            for point in layout.lamps {
                 objects.push(Scenery {
-                    point: Point { x, z: 11.2 },
+                    point,
                     kind: SceneryKind::Lamp,
                 });
             }
@@ -421,11 +446,17 @@ impl World {
             }
             objects.extend([
                 Scenery {
-                    point: Point { x: x + 2.0, z: section.path - 2.6 },
+                    point: Point {
+                        x: x + 2.0,
+                        z: section.path - 2.6,
+                    },
                     kind: SceneryKind::Verge(key),
                 },
                 Scenery {
-                    point: Point { x: x + 14.0, z: section.road + 10.5 },
+                    point: Point {
+                        x: x + 14.0,
+                        z: section.road + 10.5,
+                    },
                     kind: SceneryKind::Verge(key ^ 18),
                 },
             ]);
@@ -483,7 +514,10 @@ impl World {
             let x = map.junction(i);
             let section = map.section(x);
             objects.push(Scenery {
-                point: Point { x, z: section.path + 3.4 },
+                point: Point {
+                    x,
+                    z: section.path + 3.4,
+                },
                 kind: SceneryKind::Lamp,
             });
             for (dx, z) in [(-7.0, section.shore + 24.0), (7.0, section.shore + 24.0)] {
@@ -496,8 +530,7 @@ impl World {
 
         let mut bridge_objects = Vec::new();
         for bridge in self.landmarks(position.x).into_iter().filter(|spot| {
-            spot.kind == LandmarkKind::Bridge
-                && (spot.x - position.x).abs() < spot.radius + 2200.0
+            spot.kind == LandmarkKind::Bridge && (spot.x - position.x).abs() < spot.radius + 2200.0
         }) {
             let start = bridge.x - bridge.radius;
             let bays = (bridge.radius * 2.0 / 5.0).ceil() as i32;
@@ -581,8 +614,10 @@ impl World {
                     let member_x = center_x + (f64::from(unit(member_key ^ 5)) - 0.5) * 42.0;
                     let member_section = map.section(member_x);
                     let band = (member_section.path - member_section.road - 20.0).max(0.0);
-                    let z = (center_z + (f64::from(unit(member_key ^ 11)) - 0.5) * 18.0)
-                        .clamp(member_section.road + 10.0, member_section.road + 10.0 + band);
+                    let z = (center_z + (f64::from(unit(member_key ^ 11)) - 0.5) * 18.0).clamp(
+                        member_section.road + 10.0,
+                        member_section.road + 10.0 + band,
+                    );
                     features.push(Feature {
                         x: member_x,
                         z,
@@ -894,5 +929,31 @@ fn city_feature(chance: f32) -> FeatureKind {
         t if t < 0.46 => FeatureKind::Tower,
         t if t < 0.64 => FeatureKind::House,
         _ => FeatureKind::Person,
+    }
+}
+
+#[cfg(test)]
+mod ground_cover_tests {
+    use super::*;
+
+    fn sample(world: &World, x: f64, z: f64) -> Vec<(Point, u64)> {
+        let mut points = Vec::new();
+        world.ground_cover(Point { x, z }, |point, id| points.push((point, id)));
+        points
+    }
+
+    #[test]
+    fn ground_cover_patches_are_seeded_and_stable_across_chunk_edges() {
+        let world = World::new(1984, Region::Alpine);
+        assert_eq!(sample(&world, 767.0, 0.0), sample(&world, 767.0, 0.0));
+
+        let left = sample(&world, 767.0, 0.0);
+        let right = sample(&world, 769.0, 0.0);
+        let left_ids: std::collections::HashSet<_> = left.iter().map(|(_, id)| *id).collect();
+        let shared = right.iter().filter(|(_, id)| left_ids.contains(id)).count();
+        assert!(shared > 500, "overlapping queries lost stable ground cover");
+
+        let other_seed = sample(&World::new(1985, Region::Alpine), 767.0, 0.0);
+        assert_ne!(left, other_seed);
     }
 }

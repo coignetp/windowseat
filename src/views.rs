@@ -1,8 +1,40 @@
-use crate::random::{hash, unit};
 use crate::pixels::{mix, rgb, Canvas, Color, HEIGHT, WIDTH};
 use crate::presets::{Mode, Region};
-use crate::sky::Light;
+use crate::random::{hash, unit};
 use crate::scene::Scene;
+use crate::sky::Light;
+
+/// Faint interior lights reflected on the window after sunset. The narrow
+/// strokes stay near the aperture edges so they do not obscure landmarks.
+pub fn window_reflections(c: &mut Canvas, light: Light, seconds: f64, seed: u64, region: Region) {
+    let night = light.night;
+    if night < 0.08 || !seconds.is_finite() {
+        return;
+    }
+    let warmth = match region {
+        Region::Cyberpunk => rgb(0xd38ab0),
+        Region::Nordlys => rgb(0x9eb5cd),
+        Region::Komorebi | Region::Alpine => rgb(0xe4b18a),
+    };
+    let glow = mix(light.glow, warmth, 0.46);
+    let opacity = night * (1.0 - light.fog * 0.55) * 0.22;
+    c.layer((96, 42, 288, 138), opacity, |c| {
+        for i in 0..9_u64 {
+            let key = hash(seed ^ i.wrapping_mul(0x9e37) ^ 0x4e2d_6a11);
+            let edge = if key & 1 == 0 { 0 } else { 1 };
+            let x = if edge == 0 {
+                101 + (key % 18) as i32
+            } else {
+                361 + (key % 18) as i32
+            };
+            let drift = (seconds * (0.12 + f64::from(unit(key ^ 17)) * 0.16)).floor() as i32;
+            let y = 47 + ((key >> 13) % 120) as i32 + drift.rem_euclid(5);
+            let width = 1 + (key & 1) as i32;
+            let height = 5 + ((key >> 7) % 15) as i32;
+            c.rect(x, y, width, height, glow);
+        }
+    });
+}
 
 pub fn carriage(c: &mut Canvas, light: Light, seconds: f64) {
     let left = 84;
@@ -357,7 +389,11 @@ pub fn side_track(c: &mut Canvas, scene: &Scene, view: &crate::projection::View,
             c.dot(
                 px,
                 y,
-                mix(brick, edge, unit(scene.district.map.key ^ world_px.wrapping_mul(277) ^ y as u64)),
+                mix(
+                    brick,
+                    edge,
+                    unit(scene.district.map.key ^ world_px.wrapping_mul(277) ^ y as u64),
+                ),
             );
         }
     }
@@ -368,4 +404,33 @@ pub fn side_track(c: &mut Canvas, scene: &Scene, view: &crate::projection::View,
         c.line((px, 217), (px + 7, 226), edge);
     }
     c.span(0, WIDTH, 221, steel);
+}
+
+#[cfg(test)]
+mod reflection_tests {
+    use super::*;
+
+    #[test]
+    fn glass_reflections_only_change_dark_window_frames() {
+        let mut canvas = Canvas::new();
+        canvas.pixels.fill(rgb(0x20202a));
+        let original = canvas.pixels.clone();
+        window_reflections(&mut canvas, Light::sunset(), 120.0, 1984, Region::Komorebi);
+        assert_eq!(canvas.pixels, original);
+
+        let mut night = Light::sunset();
+        night.night = 1.0;
+        window_reflections(&mut canvas, night, 120.0, 1984, Region::Komorebi);
+        assert_ne!(canvas.pixels, original);
+        assert_eq!(canvas.pixels[0], original[0]);
+        assert_eq!(
+            canvas.pixels[(HEIGHT as usize - 1) * WIDTH as usize],
+            original[(HEIGHT as usize - 1) * WIDTH as usize]
+        );
+
+        let mut nordlys = Canvas::new();
+        nordlys.pixels.fill(rgb(0x20202a));
+        window_reflections(&mut nordlys, night, 120.0, 1984, Region::Nordlys);
+        assert_ne!(canvas.pixels, nordlys.pixels);
+    }
 }

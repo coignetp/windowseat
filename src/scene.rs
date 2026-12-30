@@ -11,7 +11,8 @@ use crate::sky::Light;
 use crate::transport::{self, Station};
 use crate::weather::{self, Conditions};
 use crate::world::{
-    noise, smooth, CatenaryPole, Feature, FeatureKind, Landmark, LandmarkKind, SceneryKind, World,
+    noise, smooth, station_layout, CatenaryPole, Feature, FeatureKind, Landmark, LandmarkKind,
+    SceneryKind, World,
 };
 
 pub const BRIDGE_RAIL_HEIGHT: f64 = crate::world::BRIDGE_RAIL_HEIGHT;
@@ -261,23 +262,8 @@ impl Scene {
             region: world.region,
             map,
             stops: stations.iter().map(|s| s.x).collect(),
-            lamps: stations
-                .iter()
-                .flat_map(|station| [-33.0, 44.0].map(|offset| Point {
-                    x: station.x + offset,
-                    z: 11.2,
-                }))
-                .collect(),
-            shelters: stations
-                .iter()
-                .map(|station| {
-                    let design = station.number.rem_euclid(3) as usize;
-                    Point {
-                        x: station.x + [17.0, 21.0, 19.0][design],
-                        z: 12.6,
-                    }
-                })
-                .collect(),
+            lamps: stations.iter().flat_map(|station| station_layout(station).lamps).collect(),
+            shelters: stations.iter().map(|station| station_layout(station).shelter).collect(),
             landmarks: world.landmarks(pose.point.x),
         };
         let catenary_poles = world.catenary_poles(pose.point.x);
@@ -331,6 +317,44 @@ impl Scene {
             let gait = (feature.kind == FeatureKind::Person)
                 .then(|| animation::pedestrian(&animation_at(feature.key, point)));
             place(point, Object::Feature(*feature, gait));
+        }
+
+        // A small deterministic group gives each stop an arrival and boarding
+        // beat. Positions are sampled from journey time, so seeking and pause
+        // produce the same platform state as uninterrupted playback.
+        if ride.mode == crate::presets::Mode::Train {
+            for station in &stations {
+                let departure = station.arrival + station.dwell;
+                if seconds < station.arrival - 25.0 || seconds >= departure {
+                    continue;
+                }
+                for passenger in 0..4_u64 {
+                    let key = crate::random::hash(
+                        world.seed ^ station.number as u64 ^ passenger.wrapping_mul(0x9e37),
+                    );
+                    let offset = (passenger as f64 - 1.5) * 7.0;
+                    let mut z = 8.6 + f64::from(crate::random::unit(key ^ 8)) * 1.4;
+                    if passenger < 2 && seconds >= station.arrival {
+                        let progress = ((seconds - station.arrival) / 4.0).clamp(0.0, 1.0);
+                        z -= progress * 4.2;
+                    } else if passenger >= 2 && seconds > departure - 7.0 {
+                        let progress = ((seconds - (departure - 7.0)) / 6.2).clamp(0.0, 1.0);
+                        z -= progress * 4.8;
+                    }
+                    if passenger >= 2 && seconds >= departure - 0.8 {
+                        continue;
+                    }
+                    let point = Point { x: station.x + offset, z };
+                    let context = animation_at(key, point);
+                    place(
+                        point,
+                        Object::Feature(
+                            Feature { x: point.x, z: point.z, key, kind: FeatureKind::Person },
+                            Some(animation::pedestrian(&context)),
+                        ),
+                    );
+                }
+            }
         }
 
         for feature in world.vegetation_patches(
@@ -680,14 +704,15 @@ mod tests {
         let scene = Scene::sample(&mut world, &ride);
         let mut designs = std::collections::BTreeSet::new();
         for (index, station) in scene.stations.iter().enumerate() {
+            let layout = station_layout(station);
             let sign = scene
                 .objects
                 .iter()
                 .find(|placed| matches!(placed.object, Object::Station(found) if found == index))
                 .expect("every station keeps its sign");
-            assert!((sign.point.x - (station.x + 48.0)).abs() < 1e-8);
+            assert_eq!(sign.point, layout.sign);
 
-            let design = station.number.rem_euclid(3) as usize;
+            let design = layout.design;
             designs.insert(design);
             let shelter = scene
                 .objects
@@ -697,7 +722,12 @@ mod tests {
                         && (placed.point.x - station.x).abs() < 30.0
                 })
                 .expect("every station keeps its shelter");
-            assert!((shelter.point.x - (station.x + [17.0, 21.0, 19.0][design])).abs() < 1e-8);
+            assert_eq!(shelter.point, layout.shelter);
+            for lamp in layout.lamps {
+                assert!(scene.objects.iter().any(|placed| {
+                    matches!(placed.object, Object::Lamp) && placed.point == lamp
+                }));
+            }
         }
         assert_eq!(designs, [0, 1, 2].into_iter().collect());
         let hinode = scene
@@ -718,6 +748,57 @@ mod tests {
             matches!(placed.object, Object::BicycleRack(_))
                 && (placed.point.x - (kogane.x + 56.0)).abs() < 1e-8
         }));
+    }
+
+    #[test]
+    fn station_anchors_are_consistent_across_regions_and_reference_seeds() {
+        for region in [Region::Komorebi, Region::Alpine, Region::Nordlys, Region::Cyberpunk] {
+            for seed in [1984, 1985] {
+                let mut world = World::new(seed, region);
+                let ride = Ride { seed, region, elapsed: 560.0, ..Ride::default() };
+                let scene = Scene::sample(&mut world, &ride);
+                for (index, station) in scene.stations.iter().enumerate() {
+                    let layout = station_layout(station);
+                    assert!(scene.objects.iter().any(|placed| {
+                        matches!(placed.object, Object::Station(found) if found == index)
+                            && placed.point == layout.sign
+                    }), "{region} seed {seed} station {} sign", station.number);
+                    assert!(scene.objects.iter().any(|placed| {
+                        matches!(placed.object, Object::Shelter(found) if found == layout.design)
+                            && placed.point == layout.shelter
+                    }), "{region} seed {seed} station {} shelter", station.number);
+                    for lamp in layout.lamps {
+                        assert!(scene.objects.iter().any(|placed| {
+                            matches!(placed.object, Object::Lamp) && placed.point == lamp
+                        }), "{region} seed {seed} station {} lamp", station.number);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn station_passengers_replay_during_dwell_and_clear_after_departure() {
+        let seed = 1984;
+        let region = Region::Komorebi;
+        let stop = transport::station(seed, region, 1);
+        let mut world = World::new(seed, region);
+        let ride = Ride { seed, region, elapsed: stop.arrival + 2.0, ..Ride::default() };
+        let first = Scene::sample(&mut world, &ride);
+        let second = Scene::sample(&mut world, &ride);
+        let passengers = |scene: &Scene| {
+            scene.objects.iter().filter(|placed| {
+                matches!(placed.object, Object::Feature(Feature { kind: FeatureKind::Person, .. }, Some(_)))
+                    && (placed.point.x - stop.x).abs() < 24.0
+                    && placed.point.z < 12.0
+            }).count()
+        };
+        assert!(passengers(&first) >= 4);
+        assert_eq!(passengers(&first), passengers(&second));
+
+        let departed = Ride { elapsed: stop.arrival + stop.dwell, ..ride };
+        let after = Scene::sample(&mut world, &departed);
+        assert_eq!(passengers(&after), 0);
     }
 
     #[test]

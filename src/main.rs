@@ -268,6 +268,7 @@ fn advance_playback(
 }
 
 fn ride(opt: &Options) -> Result<()> {
+    configure_live_rendering_threads();
     let stop = Arc::new(AtomicBool::new(false));
     for signal in [
         signal_hook::consts::SIGINT,
@@ -562,6 +563,27 @@ fn ride(opt: &Options) -> Result<()> {
     Ok(())
 }
 
+/// Keep interactive rendering from fanning out across every available core.
+/// Benchmarks retain Rayon defaults, and users can override the live limit with
+/// RAYON_NUM_THREADS when their machine and display can use more workers.
+fn configure_live_rendering_threads() {
+    let requested = std::env::var("RAYON_NUM_THREADS").ok();
+    let workers = live_worker_count(
+        requested.as_deref(),
+        std::thread::available_parallelism().map_or(1, |count| count.get()),
+    );
+    let _ = rayon::ThreadPoolBuilder::new()
+        .num_threads(workers)
+        .build_global();
+}
+
+fn live_worker_count(requested: Option<&str>, available: usize) -> usize {
+    requested
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|&count| count > 0)
+        .unwrap_or_else(|| available.min(2).max(1))
+}
+
 fn work() -> Result<()> {
     let Some((mut opt, state)) = cli::parse()? else {
         return Ok(());
@@ -602,5 +624,20 @@ fn main() {
     if let Err(error) = work() {
         let _ = writeln!(io::stderr(), "windowseat: {error}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod live_worker_tests {
+    use super::live_worker_count;
+
+    #[test]
+    fn live_workers_default_to_two_and_allow_explicit_limits() {
+        assert_eq!(live_worker_count(None, 8), 2);
+        assert_eq!(live_worker_count(None, 1), 1);
+        assert_eq!(live_worker_count(Some("1"), 8), 1);
+        assert_eq!(live_worker_count(Some("4"), 8), 4);
+        assert_eq!(live_worker_count(Some("0"), 8), 2);
+        assert_eq!(live_worker_count(Some("invalid"), 8), 2);
     }
 }

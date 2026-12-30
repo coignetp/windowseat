@@ -1,12 +1,12 @@
 //! Visual poses sampled directly from journey time before camera projection.
 use std::f64::consts::TAU;
 
-use crate::weather::Conditions;
 use crate::geography::Point;
-use crate::random::{hash, unit};
 use crate::pixels::Canvas;
+use crate::random::{hash, unit};
 use crate::sky::Light;
 use crate::sprites::Sprite;
+use crate::weather::Conditions;
 use crate::world::smooth;
 
 const GAIT_KEY: u64 = 0xa6c6_c423_be0d_69c3;
@@ -40,7 +40,9 @@ impl AnimationContext {
     }
 
     fn object_phase(&self, animation_key: u64) -> f64 {
-        f64::from(unit(hash(self.object_id) ^ self.variation_key ^ animation_key))
+        f64::from(unit(
+            hash(self.object_id) ^ self.variation_key ^ animation_key,
+        ))
     }
 
     fn loop_phase(&self, period: f64, offset: f64) -> f64 {
@@ -80,13 +82,20 @@ pub fn ferry(context: &AnimationContext, direction: i32) -> FerryPose {
     let (position, velocity) = (TAU * context.loop_phase(TAU / 0.009, 0.0)).sin_cos();
     FerryPose {
         x: context.anchor.x - f64::from(direction) * position * 175.0,
-        direction: if velocity < 0.0 { direction } else { -direction },
+        direction: if velocity < 0.0 {
+            direction
+        } else {
+            -direction
+        },
     }
 }
 
 pub fn shuttle(bridge: f64, key: u64, seconds: f64) -> (f64, i32) {
     let (progress, speed) = (seconds * 0.021 + TAU * f64::from(unit(key))).sin_cos();
-    (bridge - 118.0 + progress * 74.0, if speed < 0.0 { -1 } else { 1 })
+    (
+        bridge - 118.0 + progress * 74.0,
+        if speed < 0.0 { -1 } else { 1 },
+    )
 }
 
 // A broad gust passes along the platform. Local stems respond at slightly
@@ -120,6 +129,18 @@ pub fn cloud_drift(seconds: f64) -> (i32, i32) {
     (large, small)
 }
 
+/// Pixel-sized suspension movement for the scenery seen through train glass.
+/// The amplitude fades to zero as the train enters a station.
+pub fn train_suspension(seconds: f64, speed: f64) -> (i32, i32) {
+    let motion = smooth((speed - 0.8) / 5.0);
+    if motion == 0.0 || !seconds.is_finite() {
+        return (0, 0);
+    }
+    let x = (seconds * 1.73).sin() * motion * 1.05;
+    let y = (seconds * 2.61 + 0.42).sin() * motion * 0.72;
+    (x.round() as i32, y.round() as i32)
+}
+
 /// Attachments carry a sampled pose. Projection supplies scale, light and occlusion.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Attachment {
@@ -141,8 +162,13 @@ pub fn draw_attachment(
     }
 }
 
-pub fn station_attachments(context: &AnimationContext) -> impl Iterator<Item = (Point, Attachment)> {
-    let pole = Point { x: context.anchor.x + 10.0, z: context.anchor.z + 10.0 };
+pub fn station_attachments(
+    context: &AnimationContext,
+) -> impl Iterator<Item = (Point, Attachment)> {
+    let pole = Point {
+        x: context.anchor.x + 10.0,
+        z: context.anchor.z + 10.0,
+    };
     std::iter::once((pole, Attachment::Flag(station_flag(context))))
 }
 
@@ -212,6 +238,17 @@ mod tests {
     }
 
     #[test]
+    fn train_suspension_is_deterministic_bounded_and_stops_at_stations() {
+        assert_eq!(train_suspension(12.5, 0.0), (0, 0));
+        assert_eq!(train_suspension(12.5, 0.5), (0, 0));
+        for time in (0..1000).map(|i| f64::from(i) / 17.0) {
+            let pose = train_suspension(time, 22.0);
+            assert!(pose.0.abs() <= 1 && pose.1.abs() <= 1);
+            assert_eq!(pose, train_suspension(time, 22.0));
+        }
+    }
+
+    #[test]
     fn ambient_poses_hold_when_paused_and_advance_in_still_mode() {
         let pose = |ride: &Ride| {
             let context = sample(ride.elapsed, 1);
@@ -229,7 +266,13 @@ mod tests {
         assert_eq!(ride.pose().point, viewpoint);
         assert_ne!(pose(&ride), paused);
         ride.still = false;
-        assert_eq!(pose(&ride), pose(&Ride { still: true, ..ride }));
+        assert_eq!(
+            pose(&ride),
+            pose(&Ride {
+                still: true,
+                ..ride
+            })
+        );
     }
 
     #[test]

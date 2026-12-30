@@ -2,6 +2,8 @@
 
 [Roadmap](PLAN.md) · [Current queue](NEXT.md) · [Replay instructions](CONTRIBUTING.md#isolated-world-review)
 
+**[Station priority](STATIONS.md)** — Define one station layout for scenery and support. Verify clearances, access and boarding before adding sizes and settlement connections. See the [subsequent journey work](JOURNEY.md).
+
 Provide a repeatable answer to what exists at a location, even when the
 traveler arrives from the opposite direction or after a long seek. Use
 [src/world.rs](src/world.rs) for seeded chunks and features,
