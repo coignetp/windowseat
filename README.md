@@ -2,6 +2,8 @@
 
 Windowseat is an endless, silent-by-default pixel-art journey through four seeded landscapes. The train drives itself through Komorebi, Alpine, Nordlys and Cyberpunk, with animated scenery, changing weather and six camera views. Each world carries its own fixed Nostalgia look. The Rust engine can run in Ghostty or in a browser through WebAssembly.
 
+Live playback targets 30 FPS in the terminal and caps browser rendering at 60 FPS. Benchmarks run uncapped.
+
 ## Run in Ghostty
 
 Build and launch the terminal app:

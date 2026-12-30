@@ -223,8 +223,14 @@
         } catch (error) { status.textContent = error.message; }
       });
 
+      const framePeriod = 1000 / 60;
+      let nextFrame = -Infinity;
       function draw(now) {
-        if (!paused || redraw) {
+        // Keep the 60 Hz cadence across fractional display intervals. Drop
+        // missed frames after stalls and use real elapsed time for motion.
+        if ((!paused || redraw) && now + 0.1 >= nextFrame) {
+          if (now - nextFrame >= framePeriod) nextFrame = now;
+          nextFrame += framePeriod;
           redraw = false;
           // A queued animation timestamp can predate the resume click.
           lastTick ??= now; // Start the journey on the first frame after WASM loads.

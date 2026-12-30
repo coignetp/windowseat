@@ -119,7 +119,7 @@ draw(539500);
 const beforePause = pixels;
 listeners.pause();
 listeners.change();
-draw(0);
+draw(539520);
 const first = pixels;
 assert.deepEqual(first, beforePause);
 const count = controls.region.options.length;
@@ -127,7 +127,7 @@ let size;
 for (let i = 0; i < count * 5; i++) {
   if (i === count * 2) size = context.memory.buffer.byteLength;
   listeners.keydown({ key: "g", preventDefault() {} });
-  draw(900000 + i);
+  draw(900000 + i * 20);
   assert.equal(controls.region.value, (i + 4) % count);
   if ((i + 4) % count === 3) assert.deepEqual(pixels, first);
   else assert.notDeepEqual(pixels, first);
@@ -136,13 +136,13 @@ assert.equal(context.memory.buffer.byteLength, size);
 controls.seed.value = 1985;
 const previous = pixels;
 listeners.change();
-draw(0);
+draw(901000);
 assert.notDeepEqual(previous, pixels);
 for (let i = 1; i < controls.camera.options.length; i++) {
   const prev = pixels;
   controls.camera.selectedIndex = i;
   listeners.change();
-  draw(0);
+  draw(901000 + i * 20);
   assert.notEqual(prev, pixels); // Director may select the preceding camera.
   if (i < 5) assert.notDeepEqual(prev, pixels);
 }
@@ -167,17 +167,17 @@ const tick = now => {
   draw(now);
 };
 tick(0);
-tick(16);
+tick(17);
 listeners.pause();
 context.performance.now = () => 1016;
 listeners.pause();
 tick(1032);
 tick(1082);
-tick(1097);
-tick(1113);
+tick(1099);
+tick(1116);
 assert.equal(reports.length, 1);
 assert.deepEqual({ ...reports[0] }, {
-  count: 3, p50Ms: 16, p95Ms: 50, maxMs: 50, journeySeconds: 0.082,
+  count: 3, p50Ms: 17, p95Ms: 50, maxMs: 50, journeySeconds: 0.083,
 });
 await listeners.share();
 assert.ok(!new URL(shared).searchParams.has("pacing"));
@@ -195,15 +195,29 @@ tick(30000);
 assert.notDeepEqual(lookout, pixels);
 controls.mode.selectedIndex = 4;
 listeners.change({target: controls.mode});
-tick(30000);
+tick(30017);
 assert.equal(controls.camera.value, 2);
 const cycling = pixels;
 const bytes = Buffer.from(JSON.stringify({
   schema: 1, generation: 3, inputs: [],
   initial: {seed: 0, region: "cyberpunk", landscape: "shore", mode: "cycle",
-    minutes: 1050, weather: "auto", camera: "driver", elapsed: 30, still: false}
+    minutes: 1050, weather: "auto", camera: "driver", elapsed: 30.017, still: false}
 }).replace('"seed":0', '"seed":18446744073709551615'));
 controls.recording.files = [{name: "cycle.json", size: bytes.length, arrayBuffer: async () => bytes}];
 await listeners.file();
 tick(31000);
 assert.deepEqual(pixels, cycling);
+
+// Count completed canvas writes, including input-driven redraw requests.
+for (const hz of [60, 120, 144, 240]) {
+  context.location = new URL("https://example.test/");
+  await load();
+  let writes = 0;
+  for (let i = 0; i < hz; i++) {
+    const previous = pixels;
+    listeners.change();
+    tick(i * 1000 / hz);
+    if (pixels !== previous) writes++;
+  }
+  assert.equal(writes, 60, hz + " Hz display");
+}

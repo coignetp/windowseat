@@ -333,7 +333,7 @@ fn ride(opt: &Options) -> Result<()> {
             toast = None;
             refresh = true;
         }
-        if refresh || ((!play.paused || renderer.changing()) && now >= next) {
+        if now >= next && (refresh || !play.paused || renderer.changing()) {
             let mark = Instant::now();
             let id = screen.ids[if opt.double_buffer {
                 metrics.frames % 2
@@ -398,17 +398,14 @@ fn ride(opt: &Options) -> Result<()> {
             metrics.bytes += encoder.packet.len();
             metrics.frames += 1;
             old = Some(id);
-            next = if refresh || next + period < now {
-                now + period
-            } else {
-                next + period
-            };
+            // Coalesce input and resize events and never catch up in bursts.
+            next = now + period;
             refresh = false;
             if opt.frames == Some(metrics.frames) {
                 break;
             }
         }
-        let wait = if play.paused && !renderer.changing() {
+        let wait = if play.paused && !refresh && !renderer.changing() {
             period
         } else {
             next.saturating_duration_since(Instant::now())
