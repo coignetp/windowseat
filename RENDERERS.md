@@ -103,3 +103,30 @@ points separately from pixels. The diagnostic renderer test uses a bridge, an
 animated attachment and a mid-transition weather sample. Repeat the sample
 after chunk eviction and a direct seek. Renderer changes must not change the
 sampled scene or persistence format.
+
+## Railway coordinates
+
+Use metres along timetable X. Positive Z is coastward, on the right when
+driving toward increasing X. Sample `Railway::main` or `passing_frame`
+at each contact's X. The frame supplies the centreline, heading and signed
+lateral offsets at that station along the route. Use `District::rail_height`
+for bed elevation and `rolling_stock` for vehicle dimensions.
+
+Use `View::project` for perspective scenery and `View::project_rail` for
+passenger rail contacts. The driver uses perspective. The illustrated
+side foreground follows the main bed and keeps its vertical framing as
+the terrain changes. Side sprites retain their authored vertical proportions.
+Use `track_at_column` to sample rail geometry across a side image.
+Camera reflection belongs in the projection basis, never in the timetable.
+
+Use `District::track_surface` for the main line, passing loop, freight
+turnout and station sidings. Steel takes priority where beds overlap.
+The same sleeper phase continues through portals. Station fixtures and
+boarding thresholds follow the served platform. Freight uses perspective
+at the siding grade. The exterior lens lowers at yards to reveal parked
+wagons above the player train, with masonry below the cutaway.
+
+Broadside masts, bridge posts and signals use their scene anchors and
+`View::side_height` for the illustrated height. Both bridge railings sit
+outside the double track. The exterior shot includes inland signals in
+front of the player. Onboard windows look out toward the opposite bank.

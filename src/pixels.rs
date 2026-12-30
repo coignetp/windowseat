@@ -21,6 +21,7 @@ pub struct Canvas {
     water: Vec<bool>,
     pub passes: Option<Vec<(&'static str, Vec<u8>)>>,
     sprite_depth: Option<f32>,
+    record_occluders: bool,
 }
 
 impl Canvas {
@@ -32,6 +33,7 @@ impl Canvas {
             water: Vec::new(),
             passes: None,
             sprite_depth: None,
+            record_occluders: false,
         }
     }
 
@@ -183,9 +185,23 @@ impl Canvas {
         self.sprite_depth = depth.map(|d| d - (d * 0.009).max(0.28));
     }
 
-    fn visible(&self, index: usize) -> bool {
-        self.sprite_depth
-            .is_none_or(|depth| depth <= self.terrain_depth[index])
+    /// During a cab encounter, retain the nearest painted object for
+    /// testing later train strips. Holes between posts remain transparent.
+    pub fn record_occluders(&mut self, enabled: bool) {
+        self.record_occluders = enabled;
+    }
+
+    fn visible(&mut self, index: usize) -> bool {
+        let Some(depth) = self.sprite_depth else {
+            return true;
+        };
+        if depth > self.terrain_depth[index] {
+            return false;
+        }
+        if self.record_occluders {
+            self.terrain_depth[index] = depth;
+        }
+        true
     }
 
     pub fn dot(&mut self, x: i32, y: i32, color: Color) {
@@ -372,6 +388,24 @@ impl TerrainStripe<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn approach_respects_posts_and_gaps_by_depth() {
+        let mut c = Canvas::new();
+        c.begin_terrain();
+        c.record_occluders(true);
+        c.sprite_depth(Some(12.));
+        c.rect(1, 0, 1, 6, rgb(0xff0000));
+        c.sprite_depth(Some(40.));
+        c.dot(3, 0, rgb(0xff0000));
+        c.record_occluders(false);
+        c.sprite_depth(Some(25.));
+        c.span(0, 4, 0, rgb(0x0000ff));
+        assert_eq!(
+            &c.pixels[..4],
+            &[rgb(255), rgb(0xff0000), rgb(255), rgb(255)]
+        );
+    }
 
     #[test]
     fn offset_view_shifts_pixels_and_extends_the_edges() {

@@ -103,16 +103,13 @@ impl Ride {
             let line = if matches!(self.region, Region::Alpine | Region::Nordlys) {
                 crate::world::World::new(self.seed, self.region)
                     .railway(train.x)
-                    .alignment(train.x)
+                    .main(train.x)
             } else {
-                Default::default()
+                crate::world::railway::Railway::default().main(train.x)
             };
             return Pose {
-                point: Point {
-                    x: train.x,
-                    z: line.z,
-                },
-                heading: line.slope.atan().to_degrees(),
+                point: line.center,
+                heading: line.heading(),
                 speed: if self.still { 0.0 } else { train.speed },
             };
         }

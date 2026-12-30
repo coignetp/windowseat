@@ -4,16 +4,12 @@ use crate::geography::Point;
 use crate::random::hash;
 use crate::transport::Station;
 use crate::world::smooth;
-use crate::world::station::{Size, StationLayout, BACK, LIP, STRIP};
+use crate::world::station::{Size, StationLayout, BACK, STRIP};
 use serde::Serialize;
 
-pub const CAR_LENGTH: f64 = 41.;
-pub const CAR_CENTERS: [f64; 3] = [-CAR_LENGTH, 0., CAR_LENGTH];
-pub const DOOR_OFFSETS: [f64; 2] = [-12., 12.];
-pub const HALF_DOOR: f64 = 1.65;
+pub use crate::rolling_stock::passenger::{CAR_CENTERS, CAR_LENGTH, DOOR_OFFSETS, HALF_DOOR};
 pub const LATCH_LEAD: f64 = 1.;
 const SLIDE: f64 = 0.8;
-const THRESHOLD: f64 = LIP - 0.30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Door {
@@ -88,7 +84,10 @@ impl Visit {
             let x = door_x(train_x, i);
             let active = stopped && site.platforms[0].serves(x, HALF_DOOR);
             Door {
-                point: Point { x, z: THRESHOLD },
+                point: Point {
+                    x,
+                    z: site.platforms[0].front - 0.30,
+                },
                 active,
                 open: if active { open } else { 0. },
             }
@@ -173,7 +172,7 @@ impl Visit {
                 ],
                 t,
             );
-            if point.z < LIP && self.doors[2].open != 1. {
+            if point.z < site.platforms[0].front && self.doors[2].open != 1. {
                 continue;
             }
             self.passengers.push(Passenger {
@@ -257,7 +256,7 @@ mod tests {
                         for (i, actor) in visit.passengers.iter().enumerate() {
                             let p = actor.point;
                             let door = visit.doors[actor.door];
-                            if p.z < LIP {
+                            if p.z < site.platforms[0].front {
                                 assert_eq!(door.open, 1.);
                                 assert!(door.active && (p.x - door.point.x).abs() < HALF_DOOR);
                                 if actor.boarding {

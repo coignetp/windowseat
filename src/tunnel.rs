@@ -1,10 +1,10 @@
 //! Draw the same covered volume in section from the side and in perspective
 //! from the cab. All ribs, lamps and sleepers are anchored to route distance.
 use crate::pixels::{mix, rgb, Canvas, Color, HEIGHT, WIDTH};
-use crate::presets::Camera;
+
 use crate::projection::View;
 use crate::sky::{Light, HORIZON};
-use crate::world::railway::{Tunnel, GAUGE_HALF, PORTAL_HALF, ROOF, SLEEPER_SPACING};
+use crate::world::railway::{on_rail, sleeper, Tunnel, PORTAL_HALF, ROOF};
 use crate::world::smooth;
 
 struct Lining {
@@ -52,27 +52,30 @@ impl Lining {
     }
 }
 
-pub fn paint(c: &mut Canvas, view: &View, camera: Camera, light: Light, tunnel: Tunnel, x: f64) {
+pub fn paint(c: &mut Canvas, view: &View, light: Light, tunnel: Tunnel, x: f64) {
     let stone = Lining::new(light, tunnel);
     if view.broadside {
-        side(c, view, camera, tunnel, &stone);
+        side(c, view, tunnel, &stone);
     } else {
         cab(c, x, tunnel, &stone);
     }
 }
 
-fn side(c: &mut Canvas, view: &View, camera: Camera, tunnel: Tunnel, stone: &Lining) {
+fn side(c: &mut Canvas, view: &View, tunnel: Tunnel, stone: &Lining) {
     let start = view.track_x(tunnel.start);
     let end = view.track_x(tunnel.end);
-    let scale = view.track_scale();
-    let floor = if camera == Camera::Exterior { 219 } else { 249 };
+    let floor = view.rail_row(0., 0.);
+    // The side cutaway stretches the lining to fill the window.
+    let roof = 38;
+    let vertical = f64::from(floor - roof) / ROOF;
+    let lamp = floor - (3.8 * vertical).round() as i32;
     let (a, b) = ((start - 80).max(0), (end + 80).min(WIDTH));
     if a >= b {
         return;
     }
     for col in a..b {
         let inside = (col - start).min(end - col);
-        let x = tunnel.start + f64::from(col - start) / scale;
+        let x = view.track_at_column(col);
         if inside < 0 {
             // Masonry abutments and the rock cut stay outside the bore.
             let slope = f64::from(-inside) / 80.;
@@ -99,9 +102,9 @@ fn side(c: &mut Canvas, view: &View, camera: Camera, tunnel: Tunnel, stone: &Lin
         let rib = (x - tunnel.start).rem_euclid(12.);
         let edge = (1. - smooth(f64::from(inside) / 58.)) as f32;
         for row in 0..HEIGHT {
-            let h = f64::from(floor - row) / 14.;
+            let h = f64::from(floor - row) / vertical;
             let mut color = stone.face(x - tunnel.start, h);
-            if row < 38 || row > floor {
+            if row < roof || row > floor {
                 color = stone.mortar;
             }
             if (117..120).contains(&row) || (floor - 22..floor - 19).contains(&row) {
@@ -110,11 +113,12 @@ fn side(c: &mut Canvas, view: &View, camera: Camera, tunnel: Tunnel, stone: &Lin
             if row == floor - 18 || row == 120 {
                 color = stone.edge;
             }
-            if (rib - 6.).abs() < 3.8 && (row - 96).abs() < 27 {
+            if (rib - 6.).abs() < 3.8 && (row - lamp).abs() < 27 {
                 let glow =
-                    (1. - ((rib - 6.) / 3.8).powi(2) - (f64::from(row - 96) / 27.).powi(2)).max(0.);
+                    (1. - ((rib - 6.) / 3.8).powi(2) - (f64::from(row - lamp) / 27.).powi(2))
+                        .max(0.);
                 color = mix(color, stone.lamp, glow as f32 * 0.30);
-                if (rib - 6.).abs() < 0.94 && (94..98).contains(&row) {
+                if (rib - 6.).abs() < 0.94 && (lamp - 2..lamp + 2).contains(&row) {
                     color = stone.lamp;
                 }
             }
@@ -188,9 +192,9 @@ fn cab(c: &mut Canvas, camera_x: f64, tunnel: Tunnel, stone: &Lining) {
             } else {
                 let rib = (at - tunnel.start).rem_euclid(12.);
                 let mut color = if floor <= wall {
-                    if (across - GAUGE_HALF).abs() < 0.11 {
+                    if on_rail(across) {
                         stone.trim
-                    } else if across < 1.8 && at.rem_euclid(SLEEPER_SPACING) < 0.48 {
+                    } else if across < 1.8 && sleeper(at) {
                         stone.edge
                     } else if (across - 3.8).abs() < 0.13 {
                         stone.edge
@@ -222,7 +226,7 @@ fn cab(c: &mut Canvas, camera_x: f64, tunnel: Tunnel, stone: &Lining) {
 mod tests {
     use super::*;
     use crate::{
-        presets::{Region, Weather},
+        presets::{Camera, Region, Weather},
         render::Renderer,
         simulation::Ride,
         transport,
@@ -249,7 +253,14 @@ mod tests {
                     assert_eq!(t.exposure(p), 0.);
                     assert!(t.covered(crate::geography::Point { z: 3., ..p }));
                 }
-                for camera in [Camera::Window, Camera::Driver, Camera::Exterior] {
+                for camera in [
+                    Camera::Landscape,
+                    Camera::Window,
+                    Camera::Carriage,
+                    Camera::Driver,
+                    Camera::Exterior,
+                    Camera::Director,
+                ] {
                     for minutes in [540., 1320.] {
                         let mut ride = Ride {
                             region,

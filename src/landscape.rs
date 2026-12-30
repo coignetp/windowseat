@@ -1,5 +1,5 @@
 use crate::palette::Material;
-use crate::pixels::{mix, rgb, Canvas, WIDTH};
+use crate::pixels::{mix, rgb, Canvas, HEIGHT, WIDTH};
 use crate::presets::{Camera, Region};
 use crate::projection::View;
 use crate::random::{hash, unit};
@@ -263,17 +263,14 @@ pub fn poles(
     );
     let top = mix(dark, light.peach, 0.18);
     let mut supports = Vec::new();
-    if camera == Camera::Exterior {
+    use crate::world::railway::MAST_HEIGHT;
+    if view.broadside {
+        // Keep both neighbours for spans crossing the edge of the frame.
         for pole in poles {
-            supports.push((view.track_x(pole.point.x), 225, 98, 3.5));
-        }
-    } else if view.broadside {
-        // Keep offscreen neighbours so the wires continue across the window.
-        // The near bank lies in front of the panoramic terrain clipping plane.
-        for pole in poles {
-            let x = view.track_x(pole.point.x);
-            let y = 33 + (pole.key % 9) as i32;
-            supports.push((x, crate::pixels::HEIGHT + 10, y, 4.0));
+            let lateral = district.railway.main(pole.point.x).lateral(pole.point);
+            let (x, base) = view.project_rail(district, pole.point).expect("broadside");
+            let head = base - view.side_height(lateral, MAST_HEIGHT);
+            supports.push((x, base, head, view.side_scale(lateral) as f32));
         }
     } else {
         let mut previous = None;
@@ -288,7 +285,7 @@ pub fn poles(
             if let Some((x, height)) = previous {
                 if x < edge && edge <= point.x {
                     let t = (edge - x) / (point.x - x);
-                    let altitude = height + (ground - height) * t + 12.0;
+                    let altitude = height + (ground - height) * t + MAST_HEIGHT;
                     let start = crate::geography::Point { x: edge, ..point };
                     if let Some((_, _, y, _)) = view.project(start, altitude) {
                         supports.push((0, 0, y, 0.0));
@@ -297,7 +294,12 @@ pub fn poles(
             }
             previous = Some((point.x, ground));
             if let Some((_, x, base, scale)) = view.project(point, ground) {
-                supports.push((x, base, base - (12.0 * scale).round() as i32, scale));
+                supports.push((
+                    x,
+                    base,
+                    base - (MAST_HEIGHT as f32 * scale).round() as i32,
+                    scale,
+                ));
             }
         }
         supports.reverse();
@@ -475,7 +477,7 @@ mod tests {
             let x = scene
                 .catenary_poles
                 .iter()
-                .map(|p| view.track_x(p.point.x))
+                .map(|p| view.project_rail(&scene.district, p.point).unwrap().0)
                 .find(|x| (86..394).contains(x))
                 .unwrap();
             let i = (165 * WIDTH + x) as usize;
@@ -503,32 +505,86 @@ mod tests {
             ride.camera,
         );
 
-        let row = &canvas.pixels[219 * WIDTH as usize..220 * WIDTH as usize];
-        for (x, pixel) in row.iter().enumerate() {
-            let at_base = scene
-                .catenary_poles
-                .iter()
-                .any(|pole| (view.track_x(pole.point.x) - x as i32).abs() <= 3);
-            assert_eq!(*pixel != [0, 0, 0], at_base);
+        let mut visible = 0;
+        for pole in &scene.catenary_poles {
+            let (x, base) = view.project_rail(&scene.district, pole.point).unwrap();
+            if !(0..WIDTH).contains(&x) {
+                continue;
+            }
+            visible += 1;
+            let at = |y| canvas.pixels[(y * WIDTH + x) as usize];
+            assert_ne!(at(base), [0; 3]);
+            assert_eq!(at(base + 1), [0; 3]);
+            assert_ne!(
+                at(base - view.side_height(-12., crate::world::railway::MAST_HEIGHT)),
+                [0; 3]
+            );
         }
+        assert!(visible > 0);
     }
 }
 
-pub fn bridge(c: &mut Canvas, span: std::ops::Range<i32>, light: Light, region: Region) {
-    let (start, end) = (span.start, span.end);
+pub fn bridge(
+    c: &mut Canvas,
+    view: &crate::projection::View,
+    span: std::ops::Range<i32>,
+    light: Light,
+    scene: &crate::scene::Scene,
+) {
+    use crate::world::railway::BRIDGE_SIDES;
+    let region = scene.district.region;
     let shade = light.haze(region.material(Material::BridgeShadow), 0.15);
     let rail = light.haze(region.material(Material::BridgeRail), 0.18);
-    c.rect(start, 218, end - start, 12, shade);
-    c.rect(start, 205, end - start, 2, rail);
-    c.rect(start, 214, end - start, 2, rail);
-    for p in (start..end).step_by(19) {
-        c.rect(p, 205, 2, 15, shade);
-        if (p - start) % 76 == 0 {
-            c.polygon(
-                &[(p - 8, 222), (p + 9, 222), (p + 6, 270), (p - 4, 270)],
-                shade,
-            );
-            c.rect(p + 5, 229, 2, 39, rail);
+    let edge = |col, offset| view.side_x(view.track_at_column(col), offset).round() as i32;
+    // Open maintenance grating between the outer guard and the rails.
+    let near = view.rail_row(BRIDGE_SIDES[0], 0.);
+    let far = view.rail_row(crate::world::railway::LOOP_OFFSET, 0.);
+    let [left, right] = [span.start, span.end].map(|col| edge(col, BRIDGE_SIDES[0]));
+    c.polygon(
+        &[
+            (left, near),
+            (edge(span.start, crate::world::railway::LOOP_OFFSET), far),
+            (edge(span.end, crate::world::railway::LOOP_OFFSET), far),
+            (right, near),
+        ],
+        mix(shade, rail, 0.28),
+    );
+    c.rect(left, near, right - left, 2, shade);
+    // Use the cab's actual post joints. Every fifth bay carries a pier.
+    for placed in &scene.objects {
+        let crate::scene::Object::BridgePost { next, .. } = placed.object else {
+            continue;
+        };
+        let p = placed.point;
+        let offset = scene.district.railway.main(p.x).lateral(p);
+        let x = view.side_x(p.x, offset).round() as i32;
+        if !(-20..WIDTH + 10).contains(&x) {
+            continue;
+        }
+        let (_, base) = view.project_rail(&scene.district, p).unwrap();
+        let (nx, ny) = view.project_rail(&scene.district, next).unwrap();
+        let h = view.side_height(offset, crate::scene::BRIDGE_RAIL_HEIGHT);
+        if offset > 0. {
+            for row in base - h..=far {
+                c.blend(x, row, shade, 0.65);
+            }
+            // Narrow rails only partially cover a pixel at this depth.
+            for col in x..nx {
+                let t = (col - x) as f32 / (nx - x) as f32;
+                let row = base + (t * (ny - base) as f32).round() as i32;
+                c.blend(col, row, shade, 0.6);
+                c.blend(col, row - h, rail, 0.6);
+            }
+        } else {
+            c.rect(x, base - h, 1, h + 1, shade);
+            c.line((x, base - h), (nx, ny - h), rail);
+        }
+        if offset < 0. && ((p.x - view.track_at_column(span.start)) / 5.).round() as i64 % 5 == 0 {
+            c.rect(x - 6, near + 1, 13, 3, shade);
+            for dx in [-4, 4] {
+                c.rect(x + dx, near + 4, 2, HEIGHT - near, shade);
+                c.line((x + dx, near + 4), (x - dx, near + 24), rail);
+            }
         }
     }
 }

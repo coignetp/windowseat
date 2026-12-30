@@ -13,19 +13,46 @@ use texture::Texture;
 
 pub(crate) const FOCAL: f64 = 183.0;
 const SIDE_FOCAL: f64 = 560.0;
+const SIDE_SETBACK: f64 = 170.;
+pub(crate) const SIDE_SCALE: f64 = SIDE_FOCAL / SIDE_SETBACK;
+
+/// World-space camera basis. Heading is measured from +X toward +Z.
+/// Broadside art looks coastward and reflects the horizontal axis so
+/// increasing timetable distance always moves toward screen right.
+struct CameraPose {
+    eye: Point,
+    altitude: f64,
+    heading: f64,
+    forward: Point,
+    right: Point,
+    mirror: f64,
+}
+
+impl CameraPose {
+    fn new(eye: Point, altitude: f64, heading: f64, broadside: bool) -> Self {
+        let (sin, cos) = heading.to_radians().sin_cos();
+        let mirror = if broadside { -1. } else { 1. };
+        Self {
+            eye,
+            altitude,
+            heading,
+            forward: Point { x: cos, z: sin },
+            right: Point {
+                x: -sin * mirror,
+                z: cos * mirror,
+            },
+            mirror,
+        }
+    }
+}
 
 pub struct View {
-    heading: f64,
+    camera: CameraPose,
     pub broadside: bool,
     focal: f64,
     setback: f64,
     height: f64,
     near: f64,
-    eye: Point,
-    sin: f64,
-    cos: f64,
-    altitude: f64,
-    screen_direction: f64,
 }
 
 impl View {
@@ -45,7 +72,7 @@ impl View {
         };
         let (sin, cos) = heading.to_radians().sin_cos();
         // Pull the panoramic lens back while clipping everything behind the track.
-        let setback: f64 = if broadside { 170.0 } else { 0.0 };
+        let setback: f64 = if broadside { SIDE_SETBACK } else { 0.0 };
         let focal = if broadside { SIDE_FOCAL } else { FOCAL };
         // Settle into a low platform view before the first ramp enters the
         // aperture. The fixed carriage masks most of the lower half of the lens.
@@ -55,43 +82,53 @@ impl View {
         } else {
             0.
         };
+        let yard = district.yard.as_ref().map_or(0., |y| {
+            let outside = (y.turnout - pose.point.x).max(pose.point.x - y.buffer);
+            1. - smooth(outside / 210.)
+        });
         let height = match (camera, mode) {
-            (Camera::Carriage, Mode::Train) => 41. - 30. * stop,
-            (Camera::Exterior, Mode::Train) => 41. - 21. * stop,
+            (Camera::Carriage, Mode::Train) => 41. - 30. * stop.max(yard),
+            (Camera::Exterior, Mode::Train) => {
+                // At stops the platform meets the illustrated main rail.
+                // Lift the yard into view above the foreground train.
+                let datum = f64::from(HEIGHT - 51 - HORIZON) / SIDE_SCALE;
+                41. - ((41. - datum) * stop).max(32. * yard)
+            }
             // Leave room above the sill for the platform sign and shelter.
-            (Camera::Window, Mode::Train) => 36.0 - 4.0 * stop,
+            (Camera::Window, Mode::Train) => 36.0 - (4.0 * stop).max(7. * yard),
             // Keep the outside train shot above the raised near-bank relief.
-            _ if broadside => 41.0,
+            _ if broadside => 41.0 - 12. * yard,
             (Camera::Exterior, _) => 7.5,
             (Camera::Driver, _) => mode.profile().eye_height,
             _ => mode.profile().landscape_height,
         };
+        let eye = Point {
+            x: pose.point.x - cos * setback + look_ahead,
+            z: pose.point.z - sin * setback,
+        };
+        let ground = if mode == Mode::Train {
+            district.rail_height(pose.point)
+        } else {
+            district
+                .elevation(pose.point, district.map.section(pose.point.x))
+                .meters
+        };
         Self {
-            heading,
+            camera: CameraPose::new(eye, height + ground, heading, broadside),
             broadside,
             focal,
             height,
             setback,
             near: if camera == Camera::Exterior && broadside {
                 // Include the foreground below the train.
-                setback * (0.56 + 0.41 * stop)
+                setback * (0.56 + 0.41 * stop.max(yard))
+            } else if broadside && camera != Camera::Carriage {
+                // Sample foreground terrain below the yard instead of
+                // stretching the first row of ballast to the bottom edge.
+                setback * (1. - 0.51 * yard)
             } else {
                 setback.max(1.85)
             },
-            eye: Point {
-                x: pose.point.x - cos * setback + look_ahead,
-                z: pose.point.z - sin * setback,
-            },
-            sin,
-            cos,
-            altitude: height
-                + district
-                    .elevation(pose.point, district.map.section(pose.point.x))
-                    .meters,
-            // Keep the train's forward direction on the same side of every
-            // broadside composition. Otherwise the window view scrolls left
-            // while landscape, carriage and exterior views scroll right.
-            screen_direction: if broadside { -1.0 } else { 1.0 },
         }
     }
 
@@ -99,14 +136,14 @@ impl View {
     pub fn lighting(&self, mut light: Light) -> Light {
         if let Some((x, y)) = light.sun_at {
             let azimuth = 90.0 + (f64::from(x - WIDTH / 2) / SIDE_FOCAL).atan().to_degrees();
-            let angle = (azimuth - self.heading + 180.0).rem_euclid(360.0) - 180.0;
+            let angle = (azimuth - self.camera.heading + 180.0).rem_euclid(360.0) - 180.0;
             let limit = (f64::from(WIDTH / 2 + 190) / self.focal)
                 .atan()
                 .to_degrees();
             light.sun_at = (angle.abs() < limit).then(|| {
                 let position = WIDTH / 2 + (angle.to_radians().tan() * self.focal).round() as i32;
                 (
-                    if self.screen_direction < 0.0 {
+                    if self.camera.mirror < 0.0 {
                         WIDTH - 1 - position
                     } else {
                         position
@@ -119,20 +156,78 @@ impl View {
     }
 
     pub fn lateral(&self) -> f64 {
-        self.sin
+        self.camera.forward.z
     }
 
     /// Camera displacement along screen-right, in metres. Use the same
     /// basis as project() so forward travel has no sideways component.
     pub fn screen_travel(&self, point: Point, origin: f64) -> f64 {
-        self.screen_direction * (point.z * self.cos - (point.x - origin) * self.sin)
+        point.z * self.camera.right.z + (point.x - origin) * self.camera.right.x
     }
 
     /// Along-track projection used by the illustrated foreground of a side shot.
     pub fn track_x(&self, x: f64) -> i32 {
         debug_assert!(self.broadside);
-        (f64::from(WIDTH) / 2.0 + self.screen_direction * (self.eye.x - x) * self.track_scale())
-            .round() as i32
+        (f64::from(WIDTH) / 2.0
+            + self.camera.right.x * (x - self.camera.eye.x) * self.track_scale())
+        .round() as i32
+    }
+
+    pub fn track_at_column(&self, column: i32) -> f64 {
+        self.camera.eye.x
+            + f64::from(column - WIDTH / 2) / (self.camera.right.x * self.track_scale())
+    }
+
+    /// The illustrated foreground follows the main bed through bends and
+    /// grades. Keep its composition fixed relative to the bottom of the art.
+    pub fn rail_row(&self, lateral: f64, rise: f64) -> i32 {
+        HEIGHT - 51 - ((lateral + rise) * self.track_scale()).round() as i32
+    }
+
+    /// Vertical exaggeration of the broadside passenger artwork.
+    pub fn side_height(&self, lateral: f64, metres: f64) -> i32 {
+        let scale = self.side_scale(lateral) / SIDE_SCALE;
+        (metres * scale * 47. / f64::from(crate::rolling_stock::passenger::HEIGHT)).round() as i32
+    }
+
+    pub fn side_scale(&self, lateral: f64) -> f64 {
+        debug_assert!(self.broadside);
+        self.focal / (self.setback + lateral)
+    }
+
+    pub fn side_x(&self, x: f64, lateral: f64) -> f64 {
+        f64::from(WIDTH / 2)
+            + self.camera.right.x * (x - self.camera.eye.x) * self.side_scale(lateral)
+    }
+
+    /// Invert the projected turnout at this column. The loop taper is
+    /// shallow enough for fixed-point iteration even at the frame edges.
+    pub fn loop_at(&self, district: &District, col: i32) -> Option<Point> {
+        let x0 = self.track_at_column(col);
+        let mut x = x0;
+        for _ in 0..4 {
+            let frame = district.railway.passing_frame(x)?;
+            let lateral = district.railway.main(x).lateral(frame.center);
+            let next = x0 + (x0 - self.camera.eye.x) * lateral / self.setback;
+            if (next - x).abs() < 0.001 {
+                return Some(frame.center);
+            }
+            x = next;
+        }
+        district.railway.passing_frame(x).map(|f| f.center)
+    }
+
+    pub fn project_rail(&self, district: &District, point: Point) -> Option<(i32, i32)> {
+        let h = district.rail_height(point);
+        if !self.broadside {
+            return self.project(point, h).map(|(_, x, y, _)| (x, y));
+        }
+        let main = district.railway.main(point.x);
+        let offset = main.lateral(point);
+        Some((
+            self.side_x(point.x, offset).round() as i32,
+            self.rail_row(offset, h - district.rail_height(main.center)),
+        ))
     }
 
     // A ferry follows a fixed fraction of the channel. Project its tangent
@@ -146,8 +241,8 @@ impl View {
         };
         let slope = (channel(point.x + 1.0) - channel(point.x - 1.0)) * 0.5;
         // Sign of d(across / depth)/dx. The denominator is depth squared.
-        let lateral = (point.x - self.eye.x) * slope - (point.z - self.eye.z);
-        if lateral * self.screen_direction < 0.0 {
+        let lateral = (point.x - self.camera.eye.x) * slope - (point.z - self.camera.eye.z);
+        if lateral * self.camera.mirror < 0.0 {
             -direction
         } else {
             direction
@@ -173,21 +268,20 @@ impl View {
     }
 
     fn ray(&self, depth: f64, column: i32) -> Point {
-        let side =
-            self.screen_direction * (f64::from(column - WIDTH / 2) + 0.5) * depth / self.focal;
+        let side = (f64::from(column - WIDTH / 2) + 0.5) * depth / self.focal;
         Point {
-            x: self.eye.x + depth * self.cos - side * self.sin,
-            z: self.eye.z + depth * self.sin + side * self.cos,
+            x: self.camera.eye.x + depth * self.camera.forward.x + side * self.camera.right.x,
+            z: self.camera.eye.z + depth * self.camera.forward.z + side * self.camera.right.z,
         }
     }
 
     fn project_height(&self, altitude: f64, depth: f64) -> i32 {
-        (f64::from(HORIZON) + (self.altitude - altitude) * self.focal / depth).floor() as i32
+        (f64::from(HORIZON) + (self.camera.altitude - altitude) * self.focal / depth).floor() as i32
     }
 
     /// Where the left edge of the forward cab view meets the pole line.
     pub(crate) fn cab_wire_start(&self, z: f64) -> f64 {
-        self.eye.x + (self.eye.z - z) * self.focal / f64::from(WIDTH / 2)
+        self.camera.eye.x + (self.camera.eye.z - z) * self.focal / f64::from(WIDTH / 2)
     }
 
     pub fn project(&self, p: Point, altitude: f64) -> Option<(f64, i32, i32, f32)> {
@@ -196,18 +290,18 @@ impl View {
     }
 
     pub fn continuous(&self, p: Point, altitude: f64) -> Option<(f64, f64, f64, f32)> {
-        let dx = p.x - self.eye.x;
-        let dz = p.z - self.eye.z;
-        let depth = dx * self.cos + dz * self.sin;
+        let dx = p.x - self.camera.eye.x;
+        let dz = p.z - self.camera.eye.z;
+        let depth = dx * self.camera.forward.x + dz * self.camera.forward.z;
         if !(self.near.max(2.1)..1280.0).contains(&depth) {
             return None;
         }
-        let across = dz * self.cos - dx * self.sin;
-        let px = f64::from(WIDTH) / 2.0 + self.screen_direction * across * self.focal / depth;
+        let across = dz * self.camera.right.z + dx * self.camera.right.x;
+        let px = f64::from(WIDTH) / 2.0 + across * self.focal / depth;
         if !(-100.0..f64::from(WIDTH) + 100.0).contains(&px) {
             return None;
         }
-        let y = f64::from(HORIZON) + (self.altitude - altitude) * self.focal / depth;
+        let y = f64::from(HORIZON) + (self.camera.altitude - altitude) * self.focal / depth;
         Some((depth, px, y, (self.focal / depth) as f32))
     }
 }
@@ -366,38 +460,21 @@ impl GroundColors {
                 paved
             });
         }
-        use crate::world::railway::{GAUGE_HALF, SLEEPER_SPACING};
-        let on_rail = |distance: f64| (distance - GAUGE_HALF).abs() < 0.11;
-        let mut rails = (z - district.railway.alignment(x).z).abs();
-        if z.abs() < 10. {
-            if let Some(other) = district.railway.passing_track(x) {
-                if on_rail((z - other).abs()) {
-                    return Some(self.rail);
-                }
-                if !on_rail(rails) {
-                    rails = rails.min((z - other).abs());
-                }
+        if let Some(yard) = &district.yard {
+            if yard.access.contains(point, 0.) || yard.apron.contains(point, 0.) {
+                return Some(if (z - 12.).abs() < 0.3 {
+                    self.boundary
+                } else {
+                    self.road
+                });
             }
         }
-        if let Some(site) = site {
-            for i in 1..site.platforms.len() {
-                if let Some(center) = site.siding(x, i) {
-                    let distance = (z - center).abs();
-                    if on_rail(distance) {
-                        return Some(self.rail);
-                    }
-                    if !on_rail(rails) {
-                        rails = rails.min(distance);
-                    }
-                }
-            }
-        }
-        if !district.stops.is_empty() && rails < 2.15 {
-            return Some(if on_rail(rails) {
+        if let Some(surface) = district.track_surface(point, site) {
+            return Some(if surface == crate::scene::TrackSurface::Steel {
                 self.rail
             } else if crossing && site.is_none() {
                 self.road
-            } else if x.rem_euclid(SLEEPER_SPACING) < 0.48 {
+            } else if crate::world::railway::sleeper(x) {
                 mix(self.road, self.wood, 0.49)
             } else {
                 rough(self.gravel, 34.0)
@@ -639,8 +716,11 @@ fn paint_stripe(
         // Approximate the ground footprint from horizontal and longitudinal spacing.
         let projected = depth * depth / (view.height.max(3.5) * view.focal);
         let texture = Texture::new((depth / view.focal * projected).sqrt());
-        let along_track =
-            (view.sin.abs() < 1e-8).then(|| district.map.section(view.eye.x + view.cos * depth));
+        let along_track = (view.camera.forward.z.abs() < 1e-8).then(|| {
+            district
+                .map
+                .section(view.camera.eye.x + view.camera.forward.x * depth)
+        });
         for (column, end) in ceiling[..stripe.width].iter_mut().enumerate() {
             if *end == 0 {
                 continue;
@@ -779,6 +859,49 @@ fn paint_stripe(
     }
 }
 
+fn signal(c: &mut Canvas, x: i32, y: i32, scale: f32, height: i32, clear: bool) {
+    let width = (scale * 0.42).clamp(1., 6.) as i32;
+    c.rect(x - width / 2, y - height, width, height, rgb(0x413b4a));
+    c.rect(
+        x - width,
+        y - height,
+        width * 2 + 1,
+        4 * width,
+        rgb(0x282639),
+    );
+    c.ellipse(
+        x,
+        y - height + width * 2,
+        width,
+        width,
+        if clear { rgb(0x81edaf) } else { rgb(0xfb695b) },
+    );
+}
+
+/// Inland signals stand between the exterior observer and the player.
+/// Onboard side views look away from this bank.
+pub fn near_signals(c: &mut Canvas, scene: &Scene, view: &View) {
+    for placed in &scene.objects {
+        if let Object::Signal(clear) = placed.object {
+            let p = placed.point;
+            let lateral = scene.district.railway.main(p.x).lateral(p);
+            let col = view.side_x(p.x, lateral);
+            if !(-10. ..f64::from(WIDTH) + 10.).contains(&col) {
+                continue;
+            }
+            let (x, y) = view.project_rail(&scene.district, p).expect("broadside");
+            signal(
+                c,
+                x,
+                y,
+                view.side_scale(lateral) as f32,
+                view.side_height(lateral, 4.8),
+                clear,
+            );
+        }
+    }
+}
+
 pub fn render(
     c: &mut Canvas,
     scene: &Scene,
@@ -810,7 +933,10 @@ pub fn render(
             Object::Ferry(..) | Object::Attachment(_) => layers.moving,
             _ => layers.structures,
         };
-        if !enabled {
+        if !enabled
+            || (view.broadside
+                && matches!(placed.object, Object::Signal(_) | Object::BridgePost { .. }))
+        {
             continue;
         }
         if let Some((depth, x, y, scale)) = view.project(placed.point, placed.altitude) {
@@ -842,11 +968,37 @@ pub fn render(
         c.sprite_depth(None);
         crate::landscape::cyberpunk_railway(c, light, scene.seconds, travel);
     };
+    // Insert the illustrated loop behind close infrastructure. Main-line
+    // poles, the player consist and window frames still cover this pass.
+    let mut loop_depth = (view.broadside && scene.mode == Mode::Train).then_some(
+        view.setback + crate::world::railway::LOOP_OFFSET
+            - crate::rolling_stock::passenger::HALF_WIDTH,
+    );
+    let loop_pass = |c: &mut Canvas| {
+        c.sprite_depth(None);
+        if layers.structures {
+            if let Some(span) = view.bridge_span(&scene.district) {
+                crate::landscape::bridge(c, view, span, light, scene);
+            }
+            crate::views::loop_track(c, scene, view, light);
+        }
+        if let Some(other) = scene.passing_train.as_ref().filter(|_| layers.moving) {
+            let [left, right] = view.passing_bounds(&scene.district, other);
+            if left < WIDTH && right > 0 {
+                crate::views::train_body(c, scene, view, light, other.cars[1].center.x, false);
+            }
+        }
+    };
+    c.record_occluders(!view.broadside && layers.moving && scene.passing_train.is_some());
     for (depth, x, y, scale, point, object) in objects {
         if depth <= SIDE_FOCAL / crate::landscape::METRO_PARALLAX {
             if let Some(travel) = metro.take() {
                 draw_metro(c, travel);
             }
+        }
+        if loop_depth.is_some_and(|d| depth <= d) {
+            loop_pass(c);
+            loop_depth = None;
         }
         c.sprite_depth(Some(depth as f32));
         let mut local_light = light;
@@ -940,23 +1092,7 @@ pub fn render(
                 }
             }
             Object::Signal(clear) => {
-                let height = (scale * 4.8).clamp(2., 94.) as i32;
-                let width = (scale * 0.42).clamp(1., 6.) as i32;
-                c.rect(x - width / 2, y - height, width, height, rgb(0x413b4a));
-                c.rect(
-                    x - width,
-                    y - height,
-                    width * 2 + 1,
-                    4 * width,
-                    rgb(0x282639),
-                );
-                c.ellipse(
-                    x,
-                    y - height + width * 2,
-                    width,
-                    width,
-                    if clear { rgb(0x81edaf) } else { rgb(0xfb695b) },
-                );
+                signal(c, x, y, scale, (scale * 4.8).clamp(2., 94.) as i32, clear)
             }
             Object::Lamp => {
                 let size = (scale * 0.18).min(2.4);
@@ -1022,6 +1158,10 @@ pub fn render(
     if let Some(travel) = metro {
         draw_metro(c, travel);
     }
+    c.record_occluders(false);
+    if loop_depth.is_some() {
+        loop_pass(c);
+    }
     c.sprite_depth(None);
 }
 
@@ -1071,6 +1211,45 @@ mod tests {
     use super::*;
     use crate::simulation::Ride;
     use crate::world::World;
+
+    #[test]
+    fn camera_axes_and_rail_projection_round_trip() {
+        let ride = Ride {
+            seed: 6,
+            elapsed: 424.6,
+            ..Ride::default()
+        };
+        let scene = Scene::sample(&mut World::for_ride(&ride), &ride);
+        let district = &scene.district;
+        let x = scene.pose.point.x + 35.;
+        let main = district.railway.main(x).center;
+        let other = district.railway.passing_frame(x).unwrap().center;
+        for camera in [
+            Camera::Window,
+            Camera::Carriage,
+            Camera::Driver,
+            Camera::Exterior,
+            Camera::Landscape,
+            Camera::Director,
+        ] {
+            let v = View::new(scene.pose, ride.mode, camera, district);
+            for col in [0, 120, 240, 479] {
+                let p = v.ray(240., col);
+                assert_eq!(v.project(p, 0.).unwrap().1, col);
+                if v.broadside {
+                    assert_eq!(v.track_x(v.track_at_column(col)), col);
+                }
+            }
+            let a = v.project_rail(district, main).unwrap();
+            let b = v.project_rail(district, other).unwrap();
+            if camera == Camera::Driver {
+                assert!(b.0 > a.0);
+            } else {
+                assert!(b.0 > WIDTH / 2 && b.0 < a.0);
+                assert!(b.1 < a.1);
+            }
+        }
+    }
 
     #[test]
     fn terrain_partitions_preserve_color_depth_and_water_at_every_column() {
@@ -1261,6 +1440,62 @@ mod tests {
             after.2 > before.2,
             "fixed ground scenery must move down the view"
         );
+    }
+
+    #[test]
+    fn station_edges_doors_and_sidetracks_share_the_main_datum() {
+        use crate::world::railway::GAUGE_HALF;
+        let mut sidings = 0;
+        for &region in Region::ALL {
+            for seed in 0..8 {
+                let mut ride = Ride {
+                    region,
+                    seed,
+                    ..Ride::default()
+                };
+                ride.elapsed = ride.train().next.arrival + 3.;
+                let scene = Scene::sample(&mut World::for_ride(&ride), &ride);
+                let d = &scene.district;
+                let x = scene.pose.point.x;
+                let site = d.site(x).unwrap();
+                let view = View::new(scene.pose, ride.mode, Camera::Exterior, d);
+                let (_, _, row, _) = view
+                    .project(scene.pose.point, d.rail_height(scene.pose.point))
+                    .unwrap();
+                assert!(row.abs_diff(view.rail_row(0., 0.)) <= 1);
+                for door in scene
+                    .visit
+                    .unwrap()
+                    .doors
+                    .into_iter()
+                    .filter(|door| door.active)
+                {
+                    let lip = Point {
+                        x: door.point.x,
+                        z: site.platforms[0].front,
+                    };
+                    assert!(site.platforms[0].supports(lip));
+                    assert!((lip.z - door.point.z - 0.30).abs() < 1e-8);
+                    let (_, _, y, _) = view.project(lip, d.rail_height(lip)).unwrap();
+                    assert!(y <= row && row - y <= 5);
+                }
+                for i in 0..site.platforms.len() {
+                    let center = if i == 0 {
+                        d.railway.main(x).center.z
+                    } else {
+                        sidings += 1;
+                        site.siding(x, i).unwrap()
+                    };
+                    for z in [center - GAUGE_HALF, center + GAUGE_HALF] {
+                        assert_eq!(
+                            d.track_surface(Point { x, z }, Some(site)),
+                            Some(crate::scene::TrackSurface::Steel)
+                        );
+                    }
+                }
+            }
+        }
+        assert!(sidings > 0);
     }
 
     #[test]

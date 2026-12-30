@@ -418,3 +418,48 @@ fn ferry_foam_narrows_behind_the_stern_in_both_directions() {
         assert!(foam(35, 44) < foam(17, 26));
     }
 }
+
+#[test]
+fn bridge_and_service_survive_a_round_trip_through_every_camera() {
+    let ride = Ride {
+        seed: 6,
+        elapsed: 424.6,
+        weather: Weather::Clear,
+        ..Ride::default()
+    };
+    let mut world = World::for_ride(&ride);
+    let scene = Scene::sample(&mut world, &ride);
+    let train = scene.passing_train.as_ref().unwrap();
+    let mut renderer = Renderer::new(&ride, true);
+    let mut frames = Vec::new();
+    let mut reference = None;
+    for camera in [
+        Camera::Window,
+        Camera::Carriage,
+        Camera::Exterior,
+        Camera::Landscape,
+        Camera::Driver,
+        Camera::Director,
+    ] {
+        let view = View::new(scene.pose, ride.mode, camera, &scene.district);
+        if view.broadside && camera != Camera::Director {
+            let geometry = (
+                view.bridge_span(&scene.district).unwrap(),
+                view.passing_bounds(&scene.district, train),
+            );
+            assert_eq!(reference.get_or_insert(geometry.clone()), &geometry);
+        }
+        let mut pixels = vec![];
+        renderer
+            .draw(&scene, camera, 320, 180, &mut pixels)
+            .unwrap();
+        frames.push((camera, pixels));
+    }
+    let mut pixels = vec![];
+    for (camera, expected) in frames.into_iter().rev() {
+        renderer
+            .draw(&scene, camera, 320, 180, &mut pixels)
+            .unwrap();
+        assert!(pixels == expected, "changed on return to {camera}");
+    }
+}

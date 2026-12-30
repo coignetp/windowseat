@@ -106,7 +106,7 @@ fn panel_tracks_hud_and_exterior_in_both_time_directions() {
                     let view = View::new(scene.pose, ride.mode, ride.camera, &scene.district);
                     let mut frame = Canvas::new();
                     let x = scene.pose.point.x;
-                    train_body(&mut frame, &scene, &view, scene.light, x, 219, true);
+                    train_body(&mut frame, &scene, &view, scene.light, x, true);
                     draw_panel(&mut frame, name, state, served, [255; 3], [0; 3]);
                     let mut active = 0;
                     for i in 0..6 {

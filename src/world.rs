@@ -161,6 +161,7 @@ struct Chunk {
 }
 
 pub struct World {
+    pub(crate) yard_cache: std::cell::Cell<Option<(u64, Option<crate::freight::Yard>)>>,
     pub seed: u64,
     pub region: Region,
     landscape: Landscape,
@@ -174,6 +175,7 @@ impl World {
             seed,
             region,
             landscape: Landscape::Corridor,
+            yard_cache: Default::default(),
             chunks: BTreeMap::new(),
             accepted_features: std::collections::HashSet::new(),
         }
@@ -184,6 +186,16 @@ impl World {
             landscape: ride.landscape,
             ..Self::new(ride.seed, ride.region)
         }
+    }
+
+    /// Pin the selected approach for paired review renders, including a
+    /// control with all original scenery and no freight reservations.
+    pub fn review_yard(
+        &mut self,
+        site: &station::StationLayout,
+        yard: Option<crate::freight::Yard>,
+    ) {
+        self.yard_cache.set(Some((site.key, yard)));
     }
 
     pub fn matches(&self, ride: &Ride) -> bool {
@@ -514,7 +526,7 @@ impl World {
         }) {
             let start = bridge.x - bridge.radius;
             let bays = (bridge.radius * 2.0 / 5.0).ceil() as i32;
-            for side in [-2.4, 2.4] {
+            for side in crate::world::railway::BRIDGE_SIDES {
                 for bay in 0..bays {
                     let x = start + f64::from(bay) * 5.0;
                     let next = railway.point((x + 5.0).min(bridge.x + bridge.radius), side);

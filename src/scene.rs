@@ -8,7 +8,7 @@ use crate::placement::{self, Candidate as PlacementCandidate, Group as Placement
 use crate::presets::{Camera, Region};
 use crate::simulation::Ride;
 use crate::sky::Light;
-use crate::transport::{self, Station};
+use crate::transport::Station;
 use crate::weather::{self, Conditions};
 use crate::world::station::{Role, StationLayout, LEAD};
 use crate::world::{
@@ -18,7 +18,14 @@ use crate::world::{
 
 pub const BRIDGE_RAIL_HEIGHT: f64 = crate::world::BRIDGE_RAIL_HEIGHT;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackSurface {
+    Steel,
+    Bed,
+}
+
 pub struct District {
+    pub yard: Option<crate::freight::Yard>,
     pub region: Region,
     pub map: Geography,
     pub stops: Vec<f64>,
@@ -32,7 +39,8 @@ pub struct District {
 impl District {
     pub fn new(world: &World, x: f64, stations: &[Station]) -> Self {
         let layouts: Vec<_> = stations.iter().map(station_layout).collect();
-        Self {
+        let mut district = Self {
+            yard: None,
             region: world.region,
             map: world.geography(),
             stops: stations.iter().map(|s| s.x).collect(),
@@ -41,7 +49,22 @@ impl District {
             layouts,
             railway: world.railway(x),
             landmarks: world.landmarks(x),
+        };
+        if let Some((stop, site)) = stations
+            .iter()
+            .zip(&district.layouts)
+            .find(|(s, _)| (s.x - x).abs() < 2200.)
+        {
+            district.yard = match world.yard_cache.get() {
+                Some((key, yard)) if key == site.key => yard,
+                _ => {
+                    let yard = crate::freight::select(&district, stop, site, false, &mut vec![]);
+                    world.yard_cache.set(Some((site.key, yard)));
+                    yard
+                }
+            };
         }
+        district
     }
 
     pub fn site(&self, x: f64) -> Option<&StationLayout> {
@@ -53,7 +76,8 @@ impl District {
     fn reserved(&self, p: Point, radius: f64) -> bool {
         !self.stops.is_empty()
             && p.z < 90.
-            && (self.railway.reserves(p, radius)
+            && (self.yard.is_some_and(|y| y.reserves(p, radius))
+                || self.railway.reserves(p, radius)
                 || self.layouts.iter().any(|site| site.reserves(p, radius)))
     }
 
@@ -132,6 +156,44 @@ impl District {
         true
     }
 
+    /// Steel takes priority over overlapping ballast at a turnout.
+    pub fn track_surface(
+        &self,
+        point: Point,
+        site: Option<&StationLayout>,
+    ) -> Option<TrackSurface> {
+        use crate::world::railway::{on_rail, BED_HALF};
+        if self.stops.is_empty() {
+            return None;
+        }
+        let Point { x, z } = point;
+        let mut bed = false;
+        let mut sample = |center: f64| {
+            let distance = (z - center).abs();
+            bed |= distance < BED_HALF;
+            on_rail(distance)
+        };
+        if sample(self.railway.main(x).center.z)
+            || self
+                .yard
+                .and_then(|yard| yard.track(x))
+                .is_some_and(&mut sample)
+            || (z.abs() < 15. && self.railway.passing_track(x).is_some_and(&mut sample))
+            || site.is_some_and(|layout| {
+                (1..layout.platforms.len()).any(|i| layout.siding(x, i).is_some_and(&mut sample))
+            })
+        {
+            return Some(TrackSurface::Steel);
+        }
+        bed.then_some(TrackSurface::Bed)
+    }
+
+    /// Railhead datum in world metres. Tracks follow the graded bed at
+    /// their centreline, independent of the camera or vehicle width.
+    pub fn rail_height(&self, center: Point) -> f64 {
+        self.elevation(center, self.map.section(center.x)).meters
+    }
+
     pub fn elevation(&self, point: Point, section: Section) -> Elevation {
         let mut elevation = section.elevation(self.map, point);
         // Beyond the dock reach, open water and the opposite bank have
@@ -149,7 +211,7 @@ impl District {
         let track_clearance = if self.stops.is_empty() {
             1.0
         } else {
-            smooth((point.z.abs() - 18.0) / 42.0)
+            smooth((self.railway.main(point.x).lateral(point).abs() - 18.0) / 42.0)
         };
         let site = if (2.8..=55.).contains(&point.z) {
             self.site(point.x)
@@ -262,7 +324,8 @@ pub struct Scene {
     pub stations: Vec<Station>,
     pub objects: Vec<Placed>,
     pub origin: f64,
-    pub passing_train: Option<f64>,
+    pub freight: Option<crate::freight::Freight>,
+    pub passing_train: Option<crate::traffic::Encounter>,
     pub visit: Option<crate::boarding::Visit>,
     pub catenary_poles: Vec<CatenaryPole>,
     pub director: (Camera, Option<(Camera, f32)>),
@@ -354,6 +417,7 @@ impl Scene {
             place(point, Object::Feature(*feature, gait));
         }
 
+        let train = ride.train();
         let visit = stations
             .iter()
             .zip(&district.layouts)
@@ -362,7 +426,6 @@ impl Scene {
                 let (x, speed) = if ride.mode == crate::presets::Mode::Train {
                     (pose.point.x, pose.speed)
                 } else {
-                    let train = ride.train();
                     (train.x, train.speed)
                 };
                 crate::boarding::Visit::sample(site, stop, ride.train_time(), x, speed)
@@ -428,15 +491,8 @@ impl Scene {
                 }
             }
         }
-        let mut passing_train = None;
-        for bridge in district.landmarks.iter().filter(|spot| {
-            spot.kind == LandmarkKind::Bridge
-                && (spot.x - pose.point.x).abs() < spot.radius + 2200.0
-        }) {
-            let at = transport::train_time_at(world.seed, world.region, bridge.x);
-            passing_train = Some(bridge.x - (ride.train_time() - at) * 28.0);
-        }
-
+        let freight = district.yard.map(|y| y.sample(ride.train_time()));
+        let passing_train = crate::traffic::sample_journey(world, ride.train_time(), &train);
         for scenery in world.scenery_with_layouts(pose.point, &district.layouts) {
             let object = match scenery.kind {
                 SceneryKind::Station(number) => stations
@@ -561,12 +617,12 @@ impl Scene {
             seconds,
             train_time: ride.train_time(),
             train_acceleration: if ride.mode == crate::presets::Mode::Train {
-                ride.train().acceleration
+                train.acceleration
             } else {
                 0.0
             },
             train_jerk: if ride.mode == crate::presets::Mode::Train {
-                ride.train().jerk
+                train.jerk
             } else {
                 0.0
             },
@@ -579,6 +635,7 @@ impl Scene {
             stations,
             objects,
             origin,
+            freight,
             passing_train,
             visit,
             catenary_poles,
@@ -598,6 +655,7 @@ mod tests {
         let shore = map.section(x).shore;
         let world = World::new(1984, Region::Komorebi);
         let district = District {
+            yard: None,
             region: world.region,
             map,
             stops: vec![0.0; 3],
@@ -619,6 +677,7 @@ mod tests {
             let x = 768.0;
             let section = map.section(x);
             let district = District {
+                yard: None,
                 region,
                 map,
                 stops: vec![0.0; 3],
@@ -850,7 +909,7 @@ mod tests {
     fn station_passengers_replay_during_dwell_and_clear_after_departure() {
         let seed = 1984;
         let region = Region::Komorebi;
-        let stop = transport::station(seed, region, 1);
+        let stop = crate::transport::station(seed, region, 1);
         let mut world = World::new(seed, region);
         let ride = Ride {
             seed,

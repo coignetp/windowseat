@@ -5,9 +5,22 @@ use crate::random::hash;
 use serde::Serialize;
 
 pub const SLEEPER_SPACING: f64 = 2.2;
+pub const LOOP_OFFSET: f64 = 6.6;
 pub const GAUGE_HALF: f64 = 0.77;
 pub const HALF_CLEARANCE: f64 = 3.0;
 pub const PORTAL_HALF: f64 = 5.2;
+pub const BRIDGE_SIDES: [f64; 2] = [-2.4, LOOP_OFFSET + 2.4];
+pub const MAST_HEIGHT: f64 = 12.;
+pub const BED_HALF: f64 = 2.15;
+
+pub fn on_rail(distance: f64) -> bool {
+    (distance.abs() - GAUGE_HALF).abs() < 0.11
+}
+
+pub fn sleeper(x: f64) -> bool {
+    x.rem_euclid(SLEEPER_SPACING) < 0.48
+}
+
 pub const ROOF: f64 = 8.8;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -63,6 +76,31 @@ pub struct Railway {
     loops: Vec<(f64, f64)>,
 }
 
+/// Timetable x increases along the main line. Positive offsets point
+/// coastward (+Z), to the right of a driver travelling toward +X.
+/// Offsets are measured at fixed x, including through a turnout.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrackFrame {
+    pub center: Point,
+    pub slope: f64,
+}
+
+impl TrackFrame {
+    pub fn heading(self) -> f64 {
+        self.slope.atan().to_degrees()
+    }
+    pub fn offset(self, metres: f64) -> Point {
+        Point {
+            x: self.center.x,
+            z: self.center.z + metres,
+        }
+    }
+    pub fn lateral(self, p: Point) -> f64 {
+        debug_assert_eq!(p.x, self.center.x);
+        p.z - self.center.z
+    }
+}
+
 impl Railway {
     pub fn new(landmarks: &[Landmark]) -> Self {
         Self {
@@ -92,17 +130,34 @@ impl Railway {
         Alignment::default()
     }
 
-    pub fn point(&self, x: f64, offset: f64) -> Point {
-        Point {
-            x,
-            z: self.alignment(x).z + offset,
+    pub fn main(&self, x: f64) -> TrackFrame {
+        let a = self.alignment(x);
+        TrackFrame {
+            center: Point { x, z: a.z },
+            slope: a.slope,
         }
     }
 
+    pub fn point(&self, x: f64, offset: f64) -> Point {
+        self.main(x).offset(offset)
+    }
+
     pub fn passing_track(&self, x: f64) -> Option<f64> {
+        self.passing_frame(x).map(|f| f.center.z)
+    }
+
+    pub fn passing_frame(&self, x: f64) -> Option<TrackFrame> {
         self.loops.iter().find_map(|&(center, radius)| {
             let remaining = radius + 180. - (x - center).abs();
-            (remaining >= 0.).then(|| self.point(x, 6.6 * smooth(remaining / 90.)).z)
+            (remaining >= 0.).then(|| {
+                let t = (remaining / 90.).min(1.);
+                let main = self.main(x);
+                TrackFrame {
+                    center: main.offset(LOOP_OFFSET * smooth(t)),
+                    slope: main.slope
+                        - (x - center).signum() * LOOP_OFFSET * 6. * t * (1. - t) / 90.,
+                }
+            })
         })
     }
 
@@ -138,6 +193,29 @@ mod tests {
         transport,
         world::{World, CHUNK},
     };
+
+    #[test]
+    fn turnout_frame_tracks_both_tapers_and_the_main_bend() {
+        let line = Railway {
+            tunnels: vec![Tunnel {
+                start: 620.,
+                end: 690.,
+                key: 0,
+            }],
+            loops: vec![(0., 100.)],
+        };
+        for x in -279..280 {
+            let x = f64::from(x);
+            let frame = line.passing_frame(x).unwrap();
+            let offset = line.main(x).lateral(frame.center);
+            assert!((-1e-10..=LOOP_OFFSET + 1e-10).contains(&offset));
+            let slope = (line.passing_track(x + 0.001).unwrap()
+                - line.passing_track(x - 0.001).unwrap())
+                / 0.002;
+            assert!((frame.slope - slope).abs() < 2e-6);
+        }
+        assert!(line.passing_frame(281.).is_none());
+    }
 
     #[test]
     fn bends_and_turnouts_are_continuous_across_seams() {

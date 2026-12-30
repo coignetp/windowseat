@@ -1,10 +1,10 @@
 # Windowseat roadmap
 
-**Next is [oncoming trains](NEXT.md#t3).** The [passing train](NEXT.md#t1)
+**Next is [the curve prototype](NEXT.md#t5).** [The freight pilot](NEXT.md#t4), [oncoming trains](NEXT.md#t3), [passing bounds](NEXT.md#t1)
 and [regional designs and stop panel](NEXT.md#t2) are implemented. Keep
 [Camera 2](NEXT.md#t0) in the playback review through braking and departure.
 
-Then [pilot a freight siding](NEXT.md#t4). Prototype [occasional turns](NEXT.md#t5)
+Prototype [occasional turns](NEXT.md#t5)
 on an existing canyon bend after T0. Verify clearance with passenger and
 freight traffic before generating new curves.
 

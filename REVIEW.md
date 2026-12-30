@@ -765,3 +765,73 @@ the 312-pixel opening at rows 80, 100 and 130 across 32 samples per region.
 
 `python3 tests/review_sequences.py --stations matrix --output target/plan-review/t2-matrix`
 completed 240 visits with zero failures.
+
+## T3 oncoming train
+
+Run `cargo run --release --locked --example encounter_review` to recreate
+the 30 Hz frames and JSONL trace under `target/plan-review/t3`. Each trace row
+includes the service, route, shared intervals, occupied sections, axle
+positions, projected nose and visible pixel range against a no-train render.
+
+Komorebi 6 meets service `16024268856280574901` at 424.599758 s. The
+123 m consist fits inside 772 m of separated track. The passenger clears
+the west turnout at 408.057 s before opposing entry at 436.189 s. The
+opposing tail clears the east at 413.010 s before passenger entry at
+441.142 s. The final west reservation releases at 455.368 s.
+
+| Frame | Observation |
+| --- | --- |
+| 56 | First changed Driver pixels at columns 239–240 |
+| 854–855 | Cab nose gives way to Window with the same service |
+| 900 | Broadside extent [45, 437), separate Carriage capture |
+| 915 | Exterior shows the local train in front |
+| 986–987 | Last tail pixels at columns zero and one, then a clean frame |
+
+All 1,020 frames were compared. No gaps occurred between first and last
+visibility. The C1 replay checks projected axle contact against the loop
+at each visible column. The opposing train spans 391–392 pixels and moves
+left by 5–6 pixels per frame through the Window to Exterior cut. The
+60 Hz turnout test covers 2,401 samples across both tapers. The fixed observer test covers all four cameras. Additional
+tests cover a truncated loop with only 36 m of clearance on one side,
+reversed dispatch order, passenger conflicts, the empty Shore route,
+chunk crossings, eviction and seek. The 320×180 controls show the bay
+partly screened by the pass, readable Market Station signage, a narrow
+canal behind the elevated line and visible lake water. Human review of
+the continuous switch at 1× remains open.
+
+## T4 freight siding
+
+Run `cargo run --release --locked --example freight_review` to regenerate
+`target/plan-review/t4/`. The pilot considers four locations on one
+in three seeded approaches. For each eligible stop, `sites.jsonl` gives
+the selected reservation and rejected keys with reasons. Komorebi 1,
+stop 1 has a buffer at 13089.16 m. Candidate 1379283498736245838
+was rejected for a crossing on the same approach.
+
+| Region | Yards across seeds 0–99, stops 1–6 | Consecutive equal lengths |
+| --- | ---: | ---: |
+| Komorebi | 76 | 2 |
+| Alpine | 135 | 2 |
+| Nordlys | 47 | 1 |
+| Cyberpunk | 210 | 2 |
+
+The sweep rechecks the track at metre intervals, cold-loads each turnout,
+tests reservations against placed objects and passenger times, and checks
+arrival positions. The closest gap was 12618.03 m in Cyberpunk 1, stops
+5–6 (`left` and `right`). Alpine 24, stop 1 (`busy`) had 717 scene
+objects within 240 m along and 90 m across the route at release.
+The paired Driver, Carriage and Exterior frames include a parked rake,
+a separate check for visible rolling stock, and an unreserved control.
+Carriage stop frames match the controls pixel for pixel at 320×180.
+
+Use `cargo test --locked freight` for conflicting slots, failed placement,
+30/60 FPS playback, direct seeks, saves and shared command replay.
+The fixed Carriage lens at Alpine 24 follows all five phases in
+`motion.jsonl` and frames 0–749. The 54 m rake moves 42 m in 14 s,
+peaks at 6 m/s and stops 5 m short of the buffer. Only the loading
+section remains occupied. Sampled frames were reviewed. Human playback
+at normal speed remains open.
+
+```sh
+ffmpeg -framerate 30 -i target/plan-review/t4/%d.png -pix_fmt yuv420p target/plan-review/t4.mp4
+```

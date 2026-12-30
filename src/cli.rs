@@ -163,6 +163,11 @@ Controls
 ";
 
 pub fn parse() -> Result<Option<(Options, State)>> {
+    parse_args(std::env::args().skip(1))
+}
+pub(crate) fn parse_args(
+    mut args: impl Iterator<Item = String>,
+) -> Result<Option<(Options, State)>> {
     let mut opt = Options::default();
     let mut mode = None;
     let mut landscape = None;
@@ -186,7 +191,7 @@ pub fn parse() -> Result<Option<(Options, State)>> {
     let mut resume = false;
     let mut bookmark: Option<usize> = None;
     let mut still = false;
-    let mut args = std::env::args().skip(1);
+
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {

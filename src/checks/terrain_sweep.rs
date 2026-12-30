@@ -362,7 +362,7 @@ fn check_bridge(world: &mut World, bridge: Landmark) {
     let scene = Scene::sample(world, &ride);
     let start = bridge.x - bridge.radius;
     let end = bridge.x + bridge.radius;
-    for z in [-2.4, 2.4] {
+    for z in crate::world::railway::BRIDGE_SIDES {
         let at = |x| Sample {
             world,
             point: Point { x, z },

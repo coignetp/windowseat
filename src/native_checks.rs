@@ -164,3 +164,43 @@ fn shared_and_saved_journeys_replay() {
     }
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn freight_survives_saved_and_shared_moments() {
+    let path = std::env::temp_dir().join(format!("windowseat-freight-{}.json", std::process::id()));
+    let mut ride = Ride {
+        seed: 1,
+        region: presets::Region::Komorebi,
+        ..Ride::default()
+    };
+    let stop = transport::station(ride.seed, ride.region, 1);
+    let mut world = world::World::for_ride(&ride);
+    let yard = scene::District::new(&world, stop.x, &world.stations(stop.x))
+        .yard
+        .unwrap();
+    for t in [
+        yard.request - 1.,
+        yard.request,
+        yard.departure + 2.,
+        yard.departure + 10.,
+        yard.departure + 16.,
+        stop.arrival,
+    ] {
+        ride.elapsed = t;
+        State::record(&path, &ride, false).unwrap();
+        let saved = State::load(&path).unwrap().ride.unwrap();
+        let link = persistence::moment(&ride);
+        let shared = cli::parse_args(link.split_whitespace().skip(1).map(String::from))
+            .unwrap()
+            .unwrap()
+            .0
+            .ride;
+        for replay in [saved, shared] {
+            assert_eq!(persistence::moment(&replay), link);
+            assert_eq!(replay.train().eta, ride.train().eta);
+            let scene = scene::Scene::sample(&mut world, &replay);
+            assert_eq!(scene.freight, Some(yard.sample(t)));
+        }
+    }
+    std::fs::remove_file(path).unwrap();
+}

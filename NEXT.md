@@ -2,9 +2,9 @@
 
 ## Next train milestone
 
-**Next implementation is T3.** T1 and T2 are implemented. Keep the
+**Next implementation is T5.** T1 through T4 are implemented. Keep the
 Camera 2 opening checks and regional train comparisons in the regression
-suite while adding the oncoming service. Human playback review remains open.
+suite while prototyping curves. Human playback review remains open.
 
 Use generation 4 at `19d4441` as the comparison build. Retain the silent
 default, timetable, Camera 1 framing and 30 FPS terminal / 60 FPS browser
@@ -16,8 +16,8 @@ are the stop regression suite. Record visual decisions separately.
 | [T0](#t0) | Highest | Camera 2 with depth, responsive light and movement during braking | Existing Carriage and timetable |
 | [T1](#t1) | High | A complete passing train with correct end lights | Existing bridge encounter |
 | [T2](#t2) | High | Four distinct regional trains, inside and out, with a working stop panel | T0 interior and T1 car roles |
-| [T3](#t3) | Next | Follow one oncoming train from Driver to Window | T1 bounds and verified track clearance |
-| [T4](#t4) | Next | One connected freight siding with a slow shunting movement | T3 traffic and site access |
+| [T3](#t3) | Implemented | Follow one oncoming train from Driver to Window | T1 bounds and verified track clearance |
+| [T4](#t4) | Implemented | One connected freight siding with a slow shunting movement | T3 traffic and site access |
 | [T5](#t5) | Route feature | Occasional left and right turns visible from the seat, cab and exterior | Prototype on an existing bend after T0, integrate with T3 and T4 before rollout |
 
 Profile before T0 and after each change. Keep one unaffected control per
@@ -288,22 +288,20 @@ the source of truth. The seconds below describe the current implementation.
 
 ### T3 · Follow an opposing train from cab to window
 
-- [ ] **T3.1 · Find a legal meeting.** Sample both routes through each
+- [x] **T3.1 · Find a legal meeting.** Sample both routes through each
   [bridge loop](src/world/railway.rs). Mark where the tracks separate
   enough for the full car envelopes. Exclude the converging ends. Reject
   a loop that fits the engines but leaves either tail on a shared turnout.
-- [ ] **T3.2 · Schedule the meeting.** Derive entry and clearance times
+- [x] **T3.2 · Schedule the meeting.** Derive entry and clearance times
   for both trains from their leading and trailing ends. Reserve each
   shared section until the tail clears. Keep the passenger timetable
   fixed. Resolve competing candidates by stable site ID and skip conflicts.
   Verify identical results with the candidate list reversed.
-- [ ] **T3.3 · Sample one encounter.** Replace the [single passing x
-  coordinate](src/scene.rs) with service ID, route, direction, time,
+- [x] **T3.3 · Sample one encounter.** Use a [shared encounter](src/traffic.rs) with service ID, route, direction, time,
   occupied sections and positions of each car and axle. Sample these
   independently of camera and visibility. Keep the same ID across a chunk
   boundary and after cache eviction.
-- [ ] **T3.4 · Draw the approach.** Replace the [fixed-height side
-  pass](src/render.rs) with projected positions. Start with the nose in
+- [x] **T3.4 · Draw the approach.** Draw [projected positions](src/render.rs). Start with the nose in
   Driver, add foreshortened cars, then follow the tail through Carriage,
   Window and Exterior. Check depth against poles, bridge edges and portals.
   Use a stationary diagnostic observer to separate camera and train motion.
@@ -316,8 +314,7 @@ the source of truth. The seconds below describe the current implementation.
 | Empty nearby route | Same clock and weather with no meeting | Stray lamps, car pixels or reserved track |
 | Seek and camera switch | Same service and axle coordinates at shared ticks | Camera-dependent schedule or discontinuity |
 
-- [ ] **T3.5 · Accept the encounter.** Run each row above, check the
-  [two openings](#explain-two-openings) and watch one uninterrupted
+- [ ] **T3.5 · Accept the encounter.** [Automated checks and sampled controls](REVIEW.md#t3-oncoming-train) passed. Watch one uninterrupted
   Driver → Window → Exterior switch at 1×. Save the first disagreement
   with its train, track, world position and projected bounds.
 
@@ -325,21 +322,21 @@ the source of truth. The seconds below describe the current implementation.
 
 ### T4 · Pilot one freight siding
 
-- [ ] **T4.1 · Select the site.** Apply [P3 access and P6 freight
+- [x] **T4.1 · Select the site.** Apply [P3 access and P6 freight
   rules](JOURNEY.md). Reject disconnected roads, unsupported ground,
   excessive grades and overlap with passenger platforms, crossings or
   protected views. Rank surviving sites by usable siding length and road
   access. Break ties with stable site keys. Record rejected candidates.
-- [ ] **T4.2 · Reserve the layout.** Place the turnout, siding, buffer,
+- [x] **T4.2 · Reserve the layout.** Place the turnout, siding, buffer,
   loading apron, warehouse and road connection together. Verify the track
   reaches the turnout and the road reaches the apron. Walk the passenger
   entrance route and check all six boarding areas. If any check fails,
   discard the entire site and verify no orphan props or reservations remain.
-- [ ] **T4.3 · Review a parked train.** Draw a locomotive, a boxcar and a
+- [x] **T4.3 · Review a parked train.** Draw a locomotive, a boxcar and a
   low flat wagon. Keep wheels on the siding and cargo inside the reserved
   clearance. Pair a forced yard with the same approach without the yard
   in Driver, Carriage and Exterior. Check the station name stays readable.
-- [ ] **T4.4 · Move one train.** Use T3 reservations and absolute journey
+- [x] **T4.4 · Move one train.** Use T3 reservations and absolute journey
   time. Verify each state below by direct seek and uninterrupted playback.
 
 | State | Entry condition | Required observation |
@@ -350,7 +347,7 @@ the source of truth. The seconds below describe the current implementation.
 | Braking | Remaining distance reaches the planned braking distance | Speed falls smoothly, leading end stays short of the buffer |
 | Loading | Stopped beside the apron | Release only vacated sections, retain occupancy beneath the wagons |
 
-- [ ] **T4.5 · Natural placement.** Retain one natural seed and a nearby
+- [x] **T4.5 · Natural placement.** Retain one natural seed and a nearby
   rejected site. Sweep 100 seeds per region for occurrence, distances
   between yards, repeated layouts, unsupported geometry and conflicts.
   Review the closest pair and busiest approach. Compare stop times, saves
@@ -454,8 +451,8 @@ with links to [review entries](REVIEW.md) as evidence becomes available.
 | T0 | Planned | Pending · cabin masks and motion | Pending · Hinode and rainy Market |
 | T1 | Implemented | [Bounds, lamps, water and frame parity](REVIEW.md#t1-passing-train) | Komorebi 6 sampled, human 1× viewing pending |
 | T2 | Implemented | [Names, phases and 240 visits](REVIEW.md#t2-regional-trains) | Four pairs sampled, human 1× viewing pending |
-| T3 | Planned | Pending · occupancy and camera agreement | Pending · one complete pass |
-| T4 | Planned | Pending · access, shunting and distribution | Pending · busiest freight approach |
+| T3 | Implemented | [Turnouts and frame comparisons](REVIEW.md#t3-oncoming-train) | 34 s replay generated, human 1× viewing pending |
+| T4 | Implemented | [2,400 approaches, access, motion and replay](REVIEW.md#t4-freight-siding) | Alpine 24 sampled, human 1× viewing pending |
 | T5 | Planned | Pending · geometry, schedule, sweep and replay | Pending · two legs and strongest turn |
 
 For each change, compare the original build and candidate using the

@@ -232,6 +232,11 @@ impl Renderer {
         let seed = scene.seed;
         let view = projection::View::new(scene.pose, mode, camera, &scene.district);
         let light = view.lighting(scene.light);
+        // The frame, cab, passenger fittings and exterior body travel through
+        // the same portal. Keep sky and distant scenery in outdoor light.
+        let mut onboard = light;
+        onboard.night += (1. - onboard.night) * loss;
+        onboard.sunlight *= 1. - loss;
         let key = (seed, light);
         if !self.cache || self.cached_sky.as_ref() != Some(&key) {
             sky::backdrop(&mut self.base, light, seed);
@@ -294,15 +299,18 @@ impl Renderer {
         if self.layers.atmosphere && tunnel.is_some() {
             atmosphere::precipitation(c, weather, light, scene.district.map.key, seconds);
         }
+        views::freight::paint(
+            c,
+            scene,
+            &view,
+            light,
+            self.layers.structures,
+            self.layers.moving,
+        );
         if mode == Mode::Train {
-            if view.broadside {
-                if self.layers.structures && camera == Camera::Exterior {
-                    if let Some(span) = view.bridge_span(&scene.district) {
-                        landscape::bridge(c, span, light, region);
-                    }
-                }
-                if self.layers.moving {
-                    opposing_train(c, scene, &view, light);
+            if !view.broadside && self.layers.moving {
+                if let Some(other) = &scene.passing_train {
+                    views::approach(c, scene, &view, light, other);
                 }
             }
             if self.layers.structures {
@@ -316,13 +324,12 @@ impl Renderer {
                         camera,
                     );
                     // The near wall is cut away in Exterior so the cars remain visible.
-                    crate::tunnel::paint(c, &view, camera, light, tunnel, x);
+                    crate::tunnel::paint(c, &view, light, tunnel, x);
                 }
                 if camera == Camera::Exterior {
                     views::side_track(c, scene, &view, light);
-                    let mut livery = light;
-                    livery.night += (1. - livery.night) * loss;
-                    views::train_body(c, scene, &view, livery, x, 219, true);
+                    views::train_body(c, scene, &view, onboard, x, true);
+                    projection::near_signals(c, scene, &view);
                 }
                 if tunnel.is_none() {
                     landscape::poles(
@@ -352,7 +359,7 @@ impl Renderer {
         reflection.night *= 1. - loss;
         match (camera, mode) {
             (Camera::Window, Mode::Train) => {
-                art::frame(c, light);
+                art::frame(c, onboard);
                 if self.layers.atmosphere {
                     atmosphere::glass_rain(c, weather, light, seconds);
                 }
@@ -362,21 +369,17 @@ impl Renderer {
                 if self.layers.atmosphere {
                     atmosphere::glass_rain(c, weather, light, seconds);
                 }
-                views::carriage(c, scene);
+                views::carriage_lit(c, scene, onboard);
                 views::window_reflections(c, reflection, seconds, seed, region);
             }
-            (Camera::Driver, Mode::Train | Mode::Drive) => views::cab(c, light, mode),
+            (Camera::Driver, Mode::Train | Mode::Drive) => {
+                if mode == Mode::Train && self.layers.atmosphere {
+                    atmosphere::glass_rain(c, weather, light, seconds);
+                }
+                views::cab(c, onboard, mode)
+            }
             (Camera::Landscape | Camera::Driver, Mode::Sail) => views::bow(c, light, seconds),
             _ => {}
         }
-    }
-}
-
-fn opposing_train(c: &mut Canvas, scene: &Scene, view: &projection::View, light: Light) {
-    let Some(other) = scene.passing_train else {
-        return;
-    };
-    if view.train_visible(other) {
-        views::train_body(c, scene, view, light, other, 196, false);
     }
 }
