@@ -108,6 +108,7 @@ impl DiagnosticRenderer {
                 Object::Planter(_) => color(0x87bb76),
                 Object::BicycleRack(_) => color(0xc3c4cb),
                 Object::Lamp => color(0xffffaa),
+                Object::GroundCover(_) => color(0x788c62),
                 Object::Verge(..) => color(0x9aca77),
                 Object::Buoy(_) => color(0x70d7e8),
                 Object::Ferry(_, _) | Object::WaterBridge { .. } => color(0xf2f2ed),

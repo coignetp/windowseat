@@ -131,6 +131,7 @@ fn trace(scene: &Scene, camera: Camera) -> Value {
             }
             Object::Planter(id) => (format!("planter-{id}"), "planter"),
             Object::BicycleRack(id) => (format!("rack-{id}"), "rack"),
+            Object::GroundCover(id) => (format!("cover-{id}"), "cover"),
             Object::Verge(id, _) => (format!("verge-{id}"), "verge"),
             Object::Station(i) => (format!("station-{}", scene.stations[i].number), "station"),
             other => {

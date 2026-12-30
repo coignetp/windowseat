@@ -395,6 +395,66 @@ impl Sprite {
         }
     }
 
+    pub fn ground_cover(self, c: &mut Canvas, light: Light, region: Region, key: u64) {
+        let (base, accent) = match region {
+            Region::Komorebi => (0x647846, [0xffdbc1, 0xe9ba64, 0xb9c571]),
+            Region::Alpine => (0x686865, [0xbdb6a6, 0x9ca589, 0xd4c9bd]),
+            Region::Nordlys => (0x554958, [0xb085a0, 0xc78162, 0x899f90]),
+            Region::Cyberpunk => (0x434459, [0xff739d, 0x6dcdd1, 0xe9a750]),
+        };
+        let dark = light.haze(rgb(base), 0.18);
+        let tip = light.haze(rgb(accent[(key % 3) as usize]), 0.17);
+        let mid = mix(dark, tip, 0.43);
+        self.line(c, (-8, 0), (8, 0), dark);
+        if region == Region::Cyberpunk {
+            // Louvered utility boxes with paired status lights.
+            if key & 3 != 0 {
+                // Mostly flush service grates, with an occasional guide strip.
+                for x in (-6..7).step_by(3) {
+                    self.rect(c, x, -2, 1, 2, mid);
+                }
+                if key & 4 == 0 {
+                    self.rect(c, -7, -2, 4, 1, tip);
+                }
+                return;
+            }
+            let h = 6 + ((key >> 8) % 6) as i32;
+            self.rect(c, -6, -h, 12, h, dark);
+            self.rect(c, -6, -h, 12, 1, mid);
+            for y in (2..h).step_by(2) {
+                self.rect(c, -5, -y, 5, 1, mid);
+            }
+            self.rect(c, 2, 2 - h, 2, 2, tip);
+            self.rect(c, 2, 5 - h, 2, 1, mid);
+            return;
+        }
+        let count = 2 + ((key >> 9) % 4);
+        for i in 0..count {
+            let seed = hash(key ^ i);
+            let x = i as i32 * 4 - (count as i32 - 1) * 2;
+            let h = 2 + (seed % 6) as i32;
+            match region {
+                Region::Komorebi => {
+                    self.line(c, (x / 2, 0), (x, -h), mid);
+                    if seed & 4 != 0 {
+                        self.rect(c, x, -h, 2, 2, tip);
+                    }
+                }
+                Region::Alpine => {
+                    self.rect(c, x - 2, 1 - h, 5, h - 1, dark);
+                    self.rect(c, x - 1, -h, 3, h - 1, mid);
+                    self.rect(c, x - 1, -h, 2, 1, tip);
+                }
+                Region::Nordlys => {
+                    self.ellipse(c, x, -h / 2, 4, h / 2, dark);
+                    self.ellipse(c, x, 1 - h, 3, 2, mid);
+                    self.rect(c, x, -h, 2, 1, tip);
+                }
+                Region::Cyberpunk => unreachable!(),
+            }
+        }
+    }
+
     pub fn verge(self, c: &mut Canvas, light: Light, region: Region, key: u64, bend: f64) {
         let stems = light.haze(rgb(0x5f705d), 0.16);
         let petal = light.haze(rgb(if key & 1 == 0 { 0xcda77f } else { 0xbb8691 }), 0.13);

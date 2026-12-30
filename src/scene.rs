@@ -177,6 +177,7 @@ pub enum Object {
     Planter(u64),
     BicycleRack(u64),
     Lamp,
+    GroundCover(u64),
     Verge(u64, animation::PlantPose),
     Buoy(bool),
     Ferry(i32, u64),
@@ -342,6 +343,12 @@ impl Scene {
                 place(point, Object::Feature(feature, None));
             }
         }
+
+        world.ground_cover(pose.point, |point, id| {
+            if district.verge_site(point) && district.land_support(point, 0.35, 0.45) {
+                place(point, Object::GroundCover(id));
+            }
+        });
 
         let mut passing_train = None;
         for bridge in district.landmarks.iter().filter(|spot| {
@@ -775,6 +782,27 @@ mod tests {
                 placed.point.z,
                 placed.altitude - expected
             );
+        }
+    }
+
+    #[test]
+    fn ground_cover_is_dense_and_stable_across_seams() {
+        for &region in Region::ALL {
+            let world = World::new(1984, region);
+            for seam in [-768.0, 0.0, 768.0] {
+                let sample = |x| {
+                    let mut sites = std::collections::BTreeMap::new();
+                    world.ground_cover(Point { x, z: 0.0 }, |p, id| {
+                        if (p.x - seam).abs() < 90.0 && p.z.abs() < 90.0 {
+                            assert!(sites.insert(id, p).is_none());
+                        }
+                    });
+                    sites
+                };
+                let sites = sample(seam - 8.0);
+                assert!(sites.len() > 150, "{region} at {seam}");
+                assert_eq!(sites, sample(seam + 8.0));
+            }
         }
     }
 

@@ -362,18 +362,33 @@ impl GroundColors {
             }
             return Some(road);
         }
-        if (z - section.path).abs() < 1.65 {
-            return Some(self.gravel);
+        // A broad patch, individual clumps and fine aggregate. Mix the axes
+        // independently so neighboring diagonal cells don't repeat.
+        let sample = |u: f64, v: f64| {
+            let col = (u.floor() as i64 as u64).wrapping_mul(0x9e3779b97f4a7c15);
+            unit(district.map.key ^ col ^ v.floor() as i64 as u64)
+        };
+        let fine = sample(x * 1.65, z * 3.0);
+        let path = (z - section.path).abs();
+        if path < 1.65 {
+            let worn = (path - 0.85).abs() < 0.29;
+            return Some(mix(self.gravel, if worn { self.platform } else { self.soil },
+                0.08 + fine * 0.23));
         }
-        if from_shore.abs().min(from_bank.abs()) < 2.55 {
-            return Some(self.bank);
+        let edge = from_shore.abs().min(from_bank.abs());
+        if edge < 2.55 {
+            let wet = edge < 0.68 + f64::from(fine) * 0.48;
+            return Some(mix(self.bank, if wet { self.reflect } else { self.stone },
+                0.12 + fine * 0.34));
         }
-        let cell_x = (x / 8.0).floor() as i64 as u64;
-        let cell_z = (z / 5.0).floor() as i64 as u64;
-        let tile = hash(district.map.key ^ cell_x.wrapping_mul(0x9e3779b97f4a7c15) ^ cell_z);
-        let detail =
-            hash(tile ^ (x * 1.65).floor() as i64 as u64 ^ (z * 3.0).floor() as i64 as u64);
-        let grain = unit(tile) * 0.45 + unit(detail) * 0.23;
+        let patch = sample(x / 8.0, z / 5.0);
+        let clump = match district.region {
+            Region::Komorebi => sample((x + z * 0.28) / 2.4, z / 0.85),
+            Region::Alpine => sample((x - z * 0.55) / 1.8, z / 1.45),
+            Region::Nordlys => sample(x / 3.6, (z + x * 0.18) / 0.95),
+            Region::Cyberpunk => sample(x / 2.8, z / 2.3),
+        };
+        let grain = patch * 0.32 + clump * 0.46 + fine * 0.17;
         if let Some(color) = self.parcel(point, section, district, station, grain) {
             return Some(color);
         }
@@ -381,7 +396,18 @@ impl GroundColors {
         Some(if hedge {
             mix(self.grass, self.road, 0.31)
         } else {
-            mix(self.grass, self.grass_light, grain)
+            let ground = mix(self.grass, self.grass_light, grain);
+            let material = match district.region {
+                Region::Komorebi => self.crop,
+                Region::Alpine => self.stone,
+                Region::Nordlys => self.soil,
+                Region::Cyberpunk => {
+                    let joint = x.rem_euclid(2.8) < 0.14 || z.rem_euclid(2.3) < 0.14;
+                    return Some(mix(ground, if joint { self.road } else { self.platform },
+                        if joint { 0.68 } else { 0.15 + clump * 0.34 }));
+                }
+            };
+            mix(ground, material, (clump - 0.63).max(0.0) * (1.0 - self.accumulation))
         })
     }
 
@@ -606,7 +632,7 @@ pub fn render(
                 FeatureKind::Boat | FeatureKind::Car | FeatureKind::Person => layers.moving,
                 _ => layers.structures,
             },
-            Object::Verge(..) => layers.vegetation,
+            Object::GroundCover(_) | Object::Verge(..) => layers.vegetation,
             Object::Ferry(..) | Object::Attachment(_) => layers.moving,
             _ => layers.structures,
         };
@@ -738,6 +764,15 @@ pub fn render(
                 let size = (scale * 0.18).min(2.4);
                 if size >= 0.12 {
                     Sprite::new(x, y, size).streetlamp(c, local_light);
+                }
+            }
+            Object::GroundCover(key) => {
+                let distance = (point.x - scene.pose.point.x).hypot(point.z - scene.pose.point.z);
+                let fade = smooth((150.0 - distance) / 40.0) as f32;
+                let variation = 0.065 + unit(key ^ 97) * 0.065;
+                let size = (scale * variation).min(2.5) * fade;
+                if size >= 0.11 {
+                    Sprite::new(x, y, size).ground_cover(c, local_light, scene.district.region, key);
                 }
             }
             Object::Verge(key, plant) => {

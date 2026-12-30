@@ -323,6 +323,33 @@ impl World {
         water_from_landmarks(self.region, &self.landmarks(x), x)
     }
 
+    /// Small decorative sites, independent of collision and route generation.
+    /// Keep a halo beyond the renderer's 150 m fade, including at negative x.
+    pub fn ground_cover(&self, center: Point, mut emit: impl FnMut(Point, u64)) {
+        const STEP: f64 = 7.0;
+        let key = self.key() ^ 0xc379_04db_73a2_ba81;
+        let col = (center.x / STEP).floor() as i64;
+        let row = (center.z / STEP).floor() as i64;
+        for i in col - 22..=col + 22 {
+            let column = hash(key ^ i as u64);
+            // Leave intermittent clear stretches between dense patches.
+            let density = 0.30 + 0.58 * noise(key, i as f64 / 6.0);
+            for j in row - 22..=row + 22 {
+                let id = hash(column ^ j as u64);
+                if f64::from(unit(id)) >= density {
+                    continue;
+                }
+                let point = Point {
+                    x: i as f64 * STEP + 1.0 + 5.0 * f64::from(unit(id ^ 31)),
+                    z: j as f64 * STEP + 1.0 + 5.0 * f64::from(unit(id ^ 73)),
+                };
+                if (point.x - center.x).powi(2) + (point.z - center.z).powi(2) <= 150.0_f64.powi(2) {
+                    emit(point, id);
+                }
+            }
+        }
+    }
+
     /// Generate fixed station, roadside, and junction props around a sampled
     /// position. Their coordinates and identities depend only on the world.
     pub fn scenery(&self, position: Point) -> Vec<Scenery> {
