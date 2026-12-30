@@ -188,9 +188,9 @@ with TemporaryDirectory(dir="target") as folder:
     assert cameras["bookmarks"][0]["camera"] == "landscape"
     assert cameras["ride"]["camera"] == "director"
     listing = subprocess.check_output([BINARY, "--state", str(state), "--list-bookmarks"], text=True)
-    assert "1. windowseat train --generation 3 --seed 1984" in listing
+    assert "1. windowseat train --generation 4 --seed 1984" in listing
     resume = subprocess.check_output([BINARY, "--state", str(state), "--resume", "--share"], text=True)
-    assert "windowseat train --generation 3 --seed 1984" in resume
+    assert "windowseat train --generation 4 --seed 1984" in resume
     run(state, interruption=True, seed=None)
     first_seed = json.loads(state.read_text())["ride"]["seed"]
     run(state, interruption=True, seed=None)

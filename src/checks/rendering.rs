@@ -93,9 +93,9 @@ fn cab_and_tracking_shots_survive_still_mode() {
         assert_ne!(pixel(&cab, 230, 100), rgb(0x282733));
         // The rails converge toward the center of the driver's view.
         for side in [-1, 1] {
-            assert!((8..16).any(|dx| {
-                pixel(&cab, 240 + side * dx, 190) != pixel(&cab, 240, 190)
-            }));
+            assert!(
+                (8..16).any(|dx| { pixel(&cab, 240 + side * dx, 190) != pixel(&cab, 240, 190) })
+            );
         }
 
         ride.camera = Camera::Exterior;
@@ -204,7 +204,6 @@ fn benchmark_rendering() {
             black_box(&pixels);
         });
     }
-
 }
 
 #[test]
@@ -224,7 +223,13 @@ fn benchmark_projection_per_camera() {
         let light = view.lighting(scene.light);
         let mut canvas = Canvas::new();
         measure(&format!("projection {camera} 960x540"), 1, |_| {
-            projection::render(&mut canvas, &scene, &view, light, crate::render::Layers::ALL);
+            projection::render(
+                &mut canvas,
+                &scene,
+                &view,
+                light,
+                crate::render::Layers::ALL,
+            );
             black_box(&canvas);
         });
     }
@@ -265,7 +270,10 @@ fn still_and_moving_departures_use_the_same_scene() {
 fn benchmark_scene_sampling() {
     use crate::scene::Scene;
     for region in [Region::Komorebi, Region::Alpine, Region::Nordlys] {
-        let mut ride = Ride { region, ..Ride::default() };
+        let mut ride = Ride {
+            region,
+            ..Ride::default()
+        };
         let mut world = World::new(ride.seed, region);
         let arrival = ride.train().next.arrival;
         measure(&format!("{region} station scene"), 8, |i| {
@@ -300,7 +308,10 @@ fn bay_replays_after_advancing_resuming_and_revisiting() {
         frame(&mut renderer, &ride);
         ride = serde_json::from_str(&saved).unwrap();
         assert!(frame(&mut renderer, &ride) == direct, "revisit {camera}");
-        assert!(frame(&mut Renderer::new(&ride, true), &ride) == direct, "resume {camera}");
+        assert!(
+            frame(&mut Renderer::new(&ride, true), &ride) == direct,
+            "resume {camera}"
+        );
     }
 }
 
@@ -322,9 +333,15 @@ fn near_bank_leaves_water_visible_on_both_sides_of_the_passing_train() {
         renderer.frame(&ride, 320, 180, &mut full);
         renderer.layers.water = false;
         renderer.frame(&ride, 320, 180, &mut dry);
-        let water = full.chunks_exact(3).zip(dry.chunks_exact(3))
-            .filter(|(a, b)| a != b).count();
-        assert!(water >= 288, "seed 6 at {at}s left only {water} water pixels");
+        let water = full
+            .chunks_exact(3)
+            .zip(dry.chunks_exact(3))
+            .filter(|(a, b)| a != b)
+            .count();
+        assert!(
+            water >= 288,
+            "seed 6 at {at}s left only {water} water pixels"
+        );
     }
 }
 

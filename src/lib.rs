@@ -1,6 +1,7 @@
 mod animation;
 mod art;
 mod atmosphere;
+pub mod boarding;
 pub mod collision;
 pub mod diagnostic;
 pub mod director;
@@ -20,6 +21,7 @@ pub mod simulation;
 mod sky;
 mod sprites;
 pub mod transport;
+mod tunnel;
 mod views;
 pub mod weather;
 pub mod world;

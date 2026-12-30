@@ -10,6 +10,7 @@ import struct
 import subprocess
 import zlib
 from review_png import read_frame, write_sheet, WIDTH, HEIGHT, COLUMNS
+from station_review import review_stations
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -208,12 +209,17 @@ def main():
                         help="artifact directory (default: target/review-sequences)")
     parser.add_argument("--limit", type=float, default=24,
                         help="flag tiles above this mean absolute RGB delta (default: 24 of 255)")
+    parser.add_argument("--stations", choices=("reference", "matrix"),
+                        help="capture exact station visits with the current source build")
     args = parser.parse_args()
     if not 0 <= args.limit <= 255:
         parser.error("--limit must be between 0 and 255")
     binary = args.binary.resolve()
     output = args.output.resolve()
     try:
+        if args.stations:
+            review_stations(output, WORLDS, args.stations == "matrix")
+            return
         # Use the binary's generation so the suite can review future builds too.
         share = subprocess.check_output(
             [str(binary), "--no-save", "--seed", str(SEED), "--world", WORLD, "--share"],

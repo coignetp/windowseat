@@ -37,10 +37,12 @@ Cycling, lookout, Shore and schema 1 playback already ship in the codebase.
 ## Delivery order
 
 The first milestone is a reliable arrival, stop and departure at Hinode
-Harbor and Market Station. [P0 and P1](STATIONS.md) describe the station
-work. [P2 through P6](JOURNEY.md) cover the rest of the ride. Each row
-produces a reviewable result. The W, S and G links below describe how to
-verify it.
+Harbor and Market Station. P0–P2 implementation is now in the generation 4
+build; the test evidence and remaining live review are recorded in
+[REVIEW.md](REVIEW.md#p0-p2-station-and-train-completion--2026-12-30).
+[P0 and P1](STATIONS.md) describe the station work. [P2 through P6](JOURNEY.md)
+cover the rest of the ride. Each row produces a reviewable result. The W, S
+and G links below describe how to verify it.
 
 | Iteration | Priority and dependency | World generation | Scene rendering | Graphics | Exit evidence |
 | --- | --- | --- | --- | --- | --- |

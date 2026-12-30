@@ -633,3 +633,85 @@ and `python3 tests/world_review_smoke.py`. The release script exercised the
 PTY, save/resume and 30-minute simulated journey. The benchmark reports CPU
 workload and throughput rather than measured on-screen cadence. The live
 visual decisions listed in [NEXT.md](NEXT.md) remain open for review.
+
+## P0–P2 station and train completion · 2026-12-30
+
+Generation 4 implements the station and train priorities in [STATIONS.md](STATIONS.md)
+and [JOURNEY.md](JOURNEY.md#p2--train-movement-and-journey). A shared deterministic
+layout supplies station size, platform footprint and height, ramps, access,
+fixtures, clearances and track positions to world placement, scene sampling,
+projection, diagnostics and collision checks. Existing station anchors remain
+fixed. Constrained sites record a smaller-layout fallback. Town and major
+stations gain served tracks and circulation space; regional ticket offices,
+concourse, stair, canopy, clock and timetable artwork is rendered from the
+shared layout. Passenger doors and paths use the same car and platform geometry.
+
+The full station exporter is `python3 tests/review_sequences.py --stations
+matrix --output target/plan-review/stations-g4-matrix`. On the working tree it
+completed 240 visits with zero failures: four regions, seeds 1984 and 1985,
+five cameras, two sizes, and clear day, clear night and rainy night. Each visit
+checks exact timetable samples from approach through platform exit, stopped
+position and speed, monotonic travel and static sign projection. Window cases
+also check 31 points over three seconds at 10 Hz for visible lettering. The
+report and PNG captures are retained under the command's output directory.
+
+Automated P1 coverage exercises all four station sizes in every region, checks
+natural size distributions across 100 seeds per region, and validates fallback,
+fixtures, access, platform support, doors and deterministic actor poses. P2
+adds the acceleration and braking curve with schedule-preserving inversion,
+distance-based bounded suspension, shared track and turnout alignment, and
+short and long tunnel transitions. Tunnel tests cover cameras, day and night,
+storms, seek direction, portal transitions and sheltered rain. Boarding tests
+cover short and long dwell, pause, seek, reboarding, cue counts and shared-time
+poses at 30 and 60 Hz. The completed release suite passed with
+`cargo test --locked --release -- --include-ignored` (155 passed, none ignored).
+The offline release script also passed: default Rust tests, temporary install,
+PTY smoke and a 30-minute Director simulation. `tests/world_review_smoke.py`
+passed all seven tests; the generation 4 WASM build and `node
+tests/viewer.mjs` passed. Formatting, Python compilation and `git diff --check`
+passed.
+
+**Open release review:** the matrix is automated evidence, not a substitute for
+normal-speed reading and motion review on the reference display. The proposed
+three-second lettering interval passes at sampled points; human readability,
+continuous playback, physical display pacing, audio hardware and the broader
+P3–P6 route matrix remain open. No P0–P2 implementation test failed.
+
+## P3–P5 roadmap pass · 2026-12-30
+
+The P3–P6 roadmap now has item IDs, separate automated and human acceptance,
+and explicit evidence for each route, material, performance and diversity
+task. Added `scripts/profile.py` for three-repeat cold/warm profiles of open
+track, a dense station, rain, a mountain approach and a Director transition.
+The world review exporter now records nanosecond stage timings as well as the
+existing microsecond fields so short cache-load stages do not round to zero.
+
+`python3 scripts/world_review.py sweep --count 100 --output
+target/plan-review/journey-sweep` verified 400 natural routes (100 seeds in
+each of four regions). The highest sampled water blockage was 9 one-second
+samples on Cyberpunk seed 31; the replay is under
+`target/plan-review/journey-cyberpunk-31/`. The matching Window and Landscape
+frames retain water in the landscape view and show the Window blockage moving
+with the train before the view recovers. I retained it as a control rather
+than changing the camera or moving a foreground subject without evidence.
+
+The full P5 reference-display matrix is not complete from headless captures:
+terminal/browser presentation, actual high-refresh cadence, 960×540 stage
+timings, host memory over a 60-minute run, and the target power mode need a
+physical-host measurement. P6 freight yards and connected port infrastructure
+also remain implementation work; the current passing-track, boat and buoy
+fixtures do not satisfy those acceptance items. These are explicitly left
+open in [JOURNEY.md](JOURNEY.md), not marked complete based on adjacent
+features.
+
+On the current macOS arm64 host, the three-repeat 320×180/480×270 headless
+run reported warm/cold full-draw medians of 0.82/1.00 ms for open track,
+0.91/1.09 ms for a dense stop, 1.08/1.24 ms for rain, 1.12/1.11 ms for the
+Alpine route sample and 0.82/1.02 ms for a Director blend. Cold world-load
+medians ranged from 0.23 to 0.39 ms. The Alpine sample had a worst per-run
+draw p95 of 11.03 ms. A second three-repeat run reproduced roughly 11 ms warm
+worst frames and observed a 14.23 ms cold frame, while p95 stayed at
+1.20–2.11 ms. This needs stage attribution before an optimization decision.
+These are local baselines, not acceptance against the 960×540 target or live
+output path; raw data is under `target/plan-review/performance-run4/` and
+`target/plan-review/alpine-profile-repeat/`.

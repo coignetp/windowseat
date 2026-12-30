@@ -131,13 +131,13 @@ pub fn cloud_drift(seconds: f64) -> (i32, i32) {
 
 /// Pixel-sized suspension movement for the scenery seen through train glass.
 /// The amplitude fades to zero as the train enters a station.
-pub fn train_suspension(seconds: f64, speed: f64) -> (i32, i32) {
+pub fn train_suspension(distance: f64, speed: f64) -> (i32, i32) {
     let motion = smooth((speed - 0.8) / 5.0);
-    if motion == 0.0 || !seconds.is_finite() {
+    if motion == 0.0 || !distance.is_finite() {
         return (0, 0);
     }
-    let x = (seconds * 1.73).sin() * motion * 1.05;
-    let y = (seconds * 2.61 + 0.42).sin() * motion * 0.72;
+    let x = (distance * TAU / 80.).sin() * motion * 1.05;
+    let y = (distance * TAU / 53. + 0.42).sin() * motion * 0.72;
     (x.round() as i32, y.round() as i32)
 }
 
@@ -160,16 +160,6 @@ pub fn draw_attachment(
     match attachment {
         Attachment::Flag(offsets) => sprite.station_flag(canvas, light, offsets),
     }
-}
-
-pub fn station_attachments(
-    context: &AnimationContext,
-) -> impl Iterator<Item = (Point, Attachment)> {
-    let pole = Point {
-        x: context.anchor.x + 10.0,
-        z: context.anchor.z + 10.0,
-    };
-    std::iter::once((pole, Attachment::Flag(station_flag(context))))
 }
 
 /// Sample vertical cloth displacement in sprite pixels from pole to free edge.

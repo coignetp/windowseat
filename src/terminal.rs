@@ -235,7 +235,10 @@ impl Metrics {
 }
 
 fn percentile_ms(samples: &[std::time::Duration], quantile: f64) -> f64 {
-    let mut values: Vec<_> = samples.iter().map(|sample| sample.as_secs_f64() * 1000.0).collect();
+    let mut values: Vec<_> = samples
+        .iter()
+        .map(|sample| sample.as_secs_f64() * 1000.0)
+        .collect();
     if values.is_empty() {
         return 0.0;
     }
@@ -265,9 +268,19 @@ fn flush_intervals_skip_pauses_and_retain_the_worst_journey_time() {
     let start = Instant::now();
     for enabled in [false, true] {
         let mut metrics = Metrics::with_samples(enabled);
-        for (ms, paused) in [(0, false), (33, false), (100, false), (101, true),
-                             (5000, false), (5032, false)] {
-            metrics.record_flush(start + Duration::from_millis(ms), ms as f64 / 1000.0, paused);
+        for (ms, paused) in [
+            (0, false),
+            (33, false),
+            (100, false),
+            (101, true),
+            (5000, false),
+            (5032, false),
+        ] {
+            metrics.record_flush(
+                start + Duration::from_millis(ms),
+                ms as f64 / 1000.0,
+                paused,
+            );
         }
         if enabled {
             assert_eq!(metrics.intervals.len(), 3);

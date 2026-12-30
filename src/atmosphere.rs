@@ -1,5 +1,5 @@
-use crate::random::{hash, unit};
 use crate::pixels::{mix, rgb, Canvas, WIDTH};
+use crate::random::{hash, unit};
 use crate::simulation::Ride;
 use crate::sky::Light;
 use crate::weather::Conditions;
@@ -61,11 +61,7 @@ pub fn light(ride: &Ride, weather: Conditions) -> Light {
             rgb(0x343b55),
             smooth((f64::from(night) - 0.35) / 0.5) as f32,
         );
-        mix(
-            plain,
-            slate,
-            weather.light_attenuation.min(0.82),
-        )
+        mix(plain, slate, weather.light_attenuation.min(0.82))
     };
     let sun_x = 82 + ((time - 338.0) * 0.346) as i32;
     let sun_at = if (338.0..1128.0).contains(&time) {
@@ -136,8 +132,8 @@ pub fn precipitation(c: &mut Canvas, weather: Conditions, light: Light, key: u64
             let id = hash(seed ^ i);
             let velocity = speed + f64::from(unit(id)) * 34.0;
             let y = (f64::from(unit(id ^ 147)) * 270.0 + time * velocity).rem_euclid(272.0) as i32;
-            let x = (f64::from(unit(id ^ 19)) * 480.0 - time * velocity * 0.39)
-                .rem_euclid(485.0) as i32;
+            let x = (f64::from(unit(id ^ 19)) * 480.0 - time * velocity * 0.39).rem_euclid(485.0)
+                as i32;
             if snow {
                 c.blend(x, y, ink, opacity * (0.30 + unit(id ^ 77) * 0.50));
                 if id & 7 == 0 {
@@ -145,7 +141,12 @@ pub fn precipitation(c: &mut Canvas, weather: Conditions, light: Light, key: u64
                 }
             } else {
                 for dy in 0..(2 + (velocity / 36.0) as i32) {
-                    c.blend(x - dy / 2, y + dy, ink, opacity * (0.17 + unit(id ^ 43) * 0.28));
+                    c.blend(
+                        x - dy / 2,
+                        y + dy,
+                        ink,
+                        opacity * (0.17 + unit(id ^ 43) * 0.28),
+                    );
                 }
             }
         }

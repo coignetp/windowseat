@@ -229,12 +229,25 @@ impl Traffic {
             if from != to {
                 let center = (from.x + to.x) * 0.5;
                 self.world.load_local(center);
+                let sites = self
+                    .world
+                    .stations(center)
+                    .into_iter()
+                    .filter(|s| (center - s.x).abs() < 400.)
+                    .map(|s| crate::world::station_layout(&s))
+                    .collect::<Vec<_>>();
                 if let Some((fraction, obstacle, feature, position)) = self
                     .world
                     .nearby_features(center, 103.0)
                     .filter_map(|feature| {
                         let (half, kind) = footprint(feature, mode)?;
                         let p = actor_position(map, feature, time, yielding);
+                        if sites
+                            .iter()
+                            .any(|site| site.reserves(p, feature.clearance()))
+                        {
+                            return None;
+                        }
                         if (p.z - from.z).abs() > half.z + (to.z - from.z).abs() + 1.2 {
                             return None;
                         }

@@ -45,17 +45,26 @@ fn cyberpunk_generation_contains_only_buildings_and_crowds() {
     let mut world = World::new(1984, Region::Cyberpunk);
     world.load_local(0.0);
     let features: Vec<_> = world.features().map(|feature| feature.kind).collect();
-    assert!(features.iter().any(|kind| *kind == crate::world::FeatureKind::Tower));
-    assert!(features.iter().any(|kind| *kind == crate::world::FeatureKind::Person));
+    assert!(features
+        .iter()
+        .any(|kind| *kind == crate::world::FeatureKind::Tower));
+    assert!(features
+        .iter()
+        .any(|kind| *kind == crate::world::FeatureKind::Person));
     assert!(features.iter().all(|kind| matches!(
         kind,
-        crate::world::FeatureKind::Tower | crate::world::FeatureKind::House | crate::world::FeatureKind::Person
+        crate::world::FeatureKind::Tower
+            | crate::world::FeatureKind::House
+            | crate::world::FeatureKind::Person
     )));
     let crowd = features
         .iter()
         .filter(|kind| **kind == crate::world::FeatureKind::Person)
         .count();
-    assert!(crowd * 4 > features.len(), "the city lots should include dense pedestrian crowds");
+    assert!(
+        crowd * 4 > features.len(),
+        "the city lots should include dense pedestrian crowds"
+    );
     assert!(world.vegetation_patches(0.0, &[], &[]).is_empty());
 }
 
@@ -414,8 +423,8 @@ fn manual_contacts_are_stable_across_frame_rates_and_save_restore() {
                 break;
             }
         }
-        let (seed, point, seconds) = scenario
-            .unwrap_or_else(|| panic!("generated {kind:?} contact scenario"));
+        let (seed, point, seconds) =
+            scenario.unwrap_or_else(|| panic!("generated {kind:?} contact scenario"));
         let mut direct = seed.clone();
         let mut traffic = Traffic::new(seed.seed, seed.region);
         traffic.update(&mut direct);
@@ -452,11 +461,7 @@ fn manual_contacts_are_stable_across_frame_rates_and_save_restore() {
 #[test]
 fn banks_and_track_grades_are_continuous_across_world_chunks() {
     use crate::geography::{Geography, Point};
-    for world in [
-        Region::Komorebi,
-        Region::Alpine,
-        Region::Nordlys,
-    ] {
+    for world in [Region::Komorebi, Region::Alpine, Region::Nordlys] {
         let map = Geography::new(1984, world);
         for x in [-768.0, 0.0, 768.0, 1536.0, 3830.0] {
             let section = map.section(x);
@@ -568,7 +573,10 @@ fn a_yielding_car_pulls_over_and_the_drive_restarts_smoothly() {
         mode: Mode::Drive,
         navigation: Some(Navigation {
             at: 0.0,
-            point: Point { x: 3356.2889862060547, z: 72.2390194212119 },
+            point: Point {
+                x: 3356.2889862060547,
+                z: 72.2390194212119,
+            },
             course: Some(Course {
                 heading: 0.0,
                 start_heading: 0.0,
@@ -680,7 +688,10 @@ fn measure(label: &str, batch: usize, mut operation: impl FnMut(usize)) {
         *sample = start.elapsed().as_secs_f64() * 1e6 / batch as f64;
     }
     samples.sort_unstable_by(f64::total_cmp);
-    println!("{label:36} median {:9.2} us/op   p95 {:9.2} us/op", samples[15], samples[29]);
+    println!(
+        "{label:36} median {:9.2} us/op   p95 {:9.2} us/op",
+        samples[15], samples[29]
+    );
 }
 
 mod continuity;

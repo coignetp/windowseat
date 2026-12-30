@@ -180,7 +180,7 @@ Record the output device, buffer frames, measured latency and underruns.
 For a short native sample, run the following in a graphics-capable terminal.
 
 ```sh
-target/release/windowseat --no-save --generation 3 --seed 1984 --world komorebi --camera window --weather clear --time 09:00 --at 187 --resolution 320x180 --frames 301
+target/release/windowseat --no-save --generation 4 --seed 1984 --world komorebi --camera window --weather clear --time 09:00 --at 187 --resolution 320x180 --frames 301
 ```
 
 The report includes the median, 95th percentile and maximum interval

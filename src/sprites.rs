@@ -1,8 +1,9 @@
 mod city;
 mod houses;
-use crate::random::{hash, unit};
+mod station;
 use crate::pixels::{mix, rgb, Canvas, Color};
 use crate::presets::Region;
+use crate::random::{hash, unit};
 use crate::sky::Light;
 
 #[derive(Clone, Copy)]
@@ -81,29 +82,53 @@ impl Sprite {
             let light_leaf = tint(0xa6bd70);
             let warm_leaf = mix(light_leaf, light.sun, 0.17 * (1.0 - distance));
             let canopy = [
-                (-13, -31, 8, 8), (-7, -37, 10, 9), (1, -39, 10, 9),
-                (10, -33, 8, 8), (-16, -25, 8, 7), (-7, -27, 11, 9),
-                (4, -28, 12, 9), (14, -25, 7, 7), (-11, -19, 9, 7),
-                (0, -20, 12, 8), (11, -18, 8, 7),
+                (-13, -31, 8, 8),
+                (-7, -37, 10, 9),
+                (1, -39, 10, 9),
+                (10, -33, 8, 8),
+                (-16, -25, 8, 7),
+                (-7, -27, 11, 9),
+                (4, -28, 12, 9),
+                (14, -25, 7, 7),
+                (-11, -19, 9, 7),
+                (0, -20, 12, 8),
+                (11, -18, 8, 7),
             ];
             for (index, (x, y, w, h)) in canopy.into_iter().enumerate() {
                 self.ellipse(c, x, y, w, h, if index % 3 == 0 { shadow } else { base });
             }
             for (x, y, w, h) in [
-                (-11, -32, 9, 7), (-3, -37, 10, 8), (6, -33, 9, 7),
-                (-13, -25, 9, 6), (-4, -28, 11, 7), (7, -26, 10, 7),
-                (-7, -20, 10, 6), (4, -20, 11, 6),
+                (-11, -32, 9, 7),
+                (-3, -37, 10, 8),
+                (6, -33, 9, 7),
+                (-13, -25, 9, 6),
+                (-4, -28, 11, 7),
+                (7, -26, 10, 7),
+                (-7, -20, 10, 6),
+                (4, -20, 11, 6),
             ] {
                 self.ellipse(c, x, y, w, h, mid);
             }
             for (x, y, w, h) in [
-                (-8, -35, 6, 4), (0, -38, 6, 4), (8, -32, 5, 4),
-                (-10, -27, 5, 4), (-1, -29, 6, 4), (7, -25, 6, 4),
-                (-5, -21, 5, 3), (4, -21, 6, 3),
+                (-8, -35, 6, 4),
+                (0, -38, 6, 4),
+                (8, -32, 5, 4),
+                (-10, -27, 5, 4),
+                (-1, -29, 6, 4),
+                (7, -25, 6, 4),
+                (-5, -21, 5, 3),
+                (4, -21, 6, 3),
             ] {
                 self.ellipse(c, x, y, w, h, light_leaf);
             }
-            for (x, y) in [(-6, -36), (2, -38), (10, -31), (-9, -27), (0, -29), (7, -24)] {
+            for (x, y) in [
+                (-6, -36),
+                (2, -38),
+                (10, -31),
+                (-9, -27),
+                (0, -29),
+                (7, -24),
+            ] {
                 self.rect(c, x, y, 1, 1, warm_leaf);
             }
         } else if cedar || matches!(region, Region::Alpine | Region::Nordlys) {
@@ -166,7 +191,13 @@ impl Sprite {
         }
     }
 
-    pub fn person(self, c: &mut Canvas, light: Light, key: u64, pose: crate::animation::PedestrianPose) {
+    pub fn person(
+        self,
+        c: &mut Canvas,
+        light: Light,
+        key: u64,
+        pose: crate::animation::PedestrianPose,
+    ) {
         let coat = light.haze(
             rgb([0x8e566d, 0x3c6973, 0xc07d61, 0x606f91][(key % 4) as usize]),
             0.19,
@@ -317,18 +348,26 @@ impl Sprite {
             let wave = (phase - f64::from(i) * 1.4).sin();
             let (x, y) = self.at(-direction * (17 + i * 3), 1 + i % 3);
             for j in 0..(self.scale * 4.0 * taper).ceil() as i32 {
-                c.ripple(x - direction * j, y, foam,
-                    (0.55 + wave as f32 * 0.22) * taper * visibility);
+                c.ripple(
+                    x - direction * j,
+                    y,
+                    foam,
+                    (0.55 + wave as f32 * 0.22) * taper * visibility,
+                );
             }
         }
         for i in 1..=6 {
             let (x, y) = self.at(0, i);
-            let shift = (1.6 * f64::from(visibility) * (phase + f64::from(i)).sin())
-                .round() as i32;
+            let shift = (1.6 * f64::from(visibility) * (phase + f64::from(i)).sin()).round() as i32;
             let half = ((15 - i * 2) as f32 * self.scale).round() as i32;
             for dx in -half..=half {
                 let color = if i < 3 { rgb(0x483e53) } else { light.peach };
-                c.ripple(x + dx + shift, y, color, (0.38 - i as f32 * 0.04) * visibility);
+                c.ripple(
+                    x + dx + shift,
+                    y,
+                    color,
+                    (0.38 - i as f32 * 0.04) * visibility,
+                );
             }
         }
     }
@@ -507,13 +546,7 @@ impl Sprite {
         }
     }
 
-    pub fn station_shelter(
-        self,
-        c: &mut Canvas,
-        light: Light,
-        region: Region,
-        design: usize,
-    ) {
+    pub fn station_shelter(self, c: &mut Canvas, light: Light, region: Region, design: usize) {
         let beam = light.haze(rgb([0x534752, 0x40595f, 0x694751][design]), 0.17);
         let timber = light.haze(rgb([0xa78979, 0x8b9b8a, 0xb38d79][design]), 0.21);
         let tile = light.haze(rgb([0x655f75, 0x47727c, 0x8f6266][design]), 0.22);
@@ -573,7 +606,11 @@ impl Sprite {
                 for x in [-23, -13, -3, 7, 17] {
                     self.rect(c, x, -20, 1, 14, beam);
                 }
-                self.poly(c, &[(-35, -23), (-29, -28), (23, -30), (31, -24), (30, -22)], tile);
+                self.poly(
+                    c,
+                    &[(-35, -23), (-29, -28), (23, -30), (31, -24), (30, -22)],
+                    tile,
+                );
                 self.line(c, (-30, -28), (23, -30), timber);
                 self.line(c, (-35, -23), (31, -23), beam);
             }
@@ -586,9 +623,11 @@ impl Sprite {
                 self.poly(c, &[(-35, -23), (-29, -29), (23, -29), (31, -23)], tile);
                 self.line(c, (-35, -23), (31, -23), beam);
                 self.rect(c, -24, -33, 10, 4, beam);
-                for dx in [-23,-20,-17] { self.rect(c,dx,-32,1,2,glass); }
-                self.poly(c, &[(-28,-17),(-25,-21),(-8,-21),(-5,-17)], tile);
-                self.rect(c,-28,-17,23,2,sign);
+                for dx in [-23, -20, -17] {
+                    self.rect(c, dx, -32, 1, 2, glass);
+                }
+                self.poly(c, &[(-28, -17), (-25, -21), (-8, -21), (-5, -17)], tile);
+                self.rect(c, -28, -17, 23, 2, sign);
                 let glow = light.night;
                 let pink = mix(rgb(0x604253), rgb(0xf05c9d), glow);
                 let amber = mix(rgb(0x6a5148), rgb(0xf3a04f), glow);
@@ -666,7 +705,12 @@ impl Sprite {
             self.line(c, (x, 0), (x, -rise), metal);
             self.poly(
                 c,
-                &[(x - 4, -rise), (x - 3, -rise - 3), (x + 3, -rise - 3), (x + 4, -rise)],
+                &[
+                    (x - 4, -rise),
+                    (x - 3, -rise - 3),
+                    (x + 3, -rise - 3),
+                    (x + 4, -rise),
+                ],
                 highlight,
             );
         }
@@ -684,7 +728,11 @@ impl Sprite {
             let right = left + 5;
             let a = -30 + wave[0].round() as i32;
             let b = -30 + wave[1].round() as i32;
-            self.poly(c, &[(left, a), (right, b), (right, b + 9), (left, a + 9)], fabric);
+            self.poly(
+                c,
+                &[(left, a), (right, b), (right, b + 9), (left, a + 9)],
+                fabric,
+            );
             self.line(c, (left, a + 4), (right, b + 4), stripe);
         }
     }
@@ -697,15 +745,14 @@ impl Sprite {
         let left = -width / 2;
         self.rect(c, left + 4, -26, 2, 26, dark);
         self.rect(c, left + width - 6, -26, 2, 26, dark);
-        self.rect(c, left, -32, width, 10, dark);
-        self.rect(c, left + 1, -31, width - 2, 8, white);
+        self.rect(c, left, -34, width, 12, dark);
+        self.rect(c, left + 1, -33, width - 2, 10, white);
         let (x, y) = self.at(-text_width / 2, -30);
         if self.scale > 0.88 {
             lettering(c, x, y, name, dark, self.scale);
         }
         self.rect(c, left + 1, -24, width - 2, 1, rgb(0x826173));
     }
-
 }
 
 pub fn lettering(c: &mut Canvas, x: i32, y: i32, name: &str, color: Color, scale: f32) {
@@ -742,15 +789,39 @@ pub fn lettering(c: &mut Canvas, x: i32, y: i32, name: &str, color: Color, scale
             'R' => [6, 5, 6, 5, 5],
             'S' => [3, 4, 2, 1, 6],
             'T' => [7, 2, 2, 2, 2],
-            'U' | 'ü' => [5, 5, 5, 5, 7],
+            'U' | 'ü' | 'Ü' => [5, 5, 5, 5, 7],
             'V' => [5, 5, 5, 5, 2],
             'W' => [5, 5, 7, 7, 5],
             'X' => [5, 5, 2, 5, 5],
             'Y' => [5, 5, 2, 2, 2],
             'Z' => [7, 1, 2, 4, 7],
+            '0' => [7, 5, 5, 5, 7],
+            '1' => [2, 6, 2, 2, 7],
+            '2' => [6, 1, 2, 4, 7],
+            '3' => [6, 1, 2, 1, 6],
+            '4' => [5, 5, 7, 1, 1],
+            '5' => [7, 4, 6, 1, 6],
+            '6' => [3, 4, 7, 5, 7],
+            '7' => [7, 1, 2, 2, 2],
+            '8' => [7, 5, 7, 5, 7],
+            '9' => [7, 5, 7, 1, 6],
+            ':' => [0, 2, 0, 2, 0],
             ' ' => [0; 5],
             _ => [7, 1, 2, 0, 2],
         };
+        if matches!(ch, 'ü' | 'Ü') {
+            for col in [i as i32 * 4, i as i32 * 4 + 2] {
+                let top = edge(y, -2);
+                let left = edge(x, col);
+                c.rect(
+                    left,
+                    top,
+                    (edge(x, col + 1) - left).max(1),
+                    (edge(y, -1) - top).max(1),
+                    color,
+                );
+            }
+        }
         for (row, value) in bits.into_iter().enumerate() {
             for column in 0..3 {
                 if value & (4 >> column) != 0 {
@@ -758,8 +829,13 @@ pub fn lettering(c: &mut Canvas, x: i32, y: i32, name: &str, color: Color, scale
                     let row = row as i32;
                     let left = edge(x, col);
                     let top = edge(y, row);
-                    c.rect(left, top, (edge(x, col + 1) - left).max(1),
-                           (edge(y, row + 1) - top).max(1), color);
+                    c.rect(
+                        left,
+                        top,
+                        (edge(x, col + 1) - left).max(1),
+                        (edge(y, row + 1) - top).max(1),
+                        color,
+                    );
                 }
             }
         }
@@ -829,9 +905,12 @@ mod tests {
         let width = |key| {
             let mut canvas = Canvas::new();
             Sprite::new(60, 80, 1.0).tree(&mut canvas, Region::Komorebi, Light::sunset(), key);
-            canvas.pixels.chunks(WIDTH as usize)
+            canvas
+                .pixels
+                .chunks(WIDTH as usize)
                 .map(|row| row.iter().filter(|pixel| **pixel != [0; 3]).count())
-                .max().unwrap()
+                .max()
+                .unwrap()
         };
         let widths: Vec<_> = (0..24).map(width).collect();
         assert!(widths.iter().any(|&w| w < 30));

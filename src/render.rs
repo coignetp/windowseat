@@ -215,7 +215,16 @@ impl Renderer {
     }
 
     fn draw_camera(&mut self, scene: &Scene, camera: Camera) {
-        let weather = scene.weather;
+        let point = scene.pose.point;
+        let tunnel = (scene.mode == Mode::Train)
+            .then(|| scene.district.railway.tunnel(point))
+            .flatten();
+        let exposure = tunnel.map_or(1., |t| t.exposure(point));
+        let loss = tunnel.map_or(0., |t| t.light_loss(point));
+        let mut weather = scene.weather;
+        weather.rain *= exposure;
+        weather.snow *= exposure;
+        weather.storm *= exposure;
         let seconds = scene.seconds;
         let x = scene.pose.point.x;
         let mode = scene.mode;
@@ -280,6 +289,11 @@ impl Renderer {
         projection::render(c, scene, &view, light, self.layers);
         c.checkpoint("sprites");
 
+        // Near a portal rain belongs behind the masonry. Use the same
+        // sampled exposure for the precipitation pass and the window glass.
+        if self.layers.atmosphere && tunnel.is_some() {
+            atmosphere::precipitation(c, weather, light, scene.district.map.key, seconds);
+        }
         if mode == Mode::Train {
             if view.broadside {
                 if self.layers.structures && camera == Camera::Exterior {
@@ -291,47 +305,65 @@ impl Renderer {
                     opposing_train(c, scene, &view, light);
                 }
             }
-            if self.layers.structures && camera == Camera::Exterior {
-                views::side_track(c, scene, &view, light);
-                views::train_body(c, 105, 219, 3, region, light, seed);
-            }
             if self.layers.structures {
-                landscape::poles(
-                    c,
-                    &scene.catenary_poles,
-                    &scene.district,
-                    &view,
-                    light,
-                    camera,
-                );
+                if let Some(tunnel) = tunnel {
+                    landscape::poles(
+                        c,
+                        &scene.catenary_poles,
+                        &scene.district,
+                        &view,
+                        light,
+                        camera,
+                    );
+                    // The near wall is cut away in Exterior so the cars remain visible.
+                    crate::tunnel::paint(c, &view, camera, light, tunnel, x);
+                }
+                if camera == Camera::Exterior {
+                    views::side_track(c, scene, &view, light);
+                    let mut livery = light;
+                    livery.night += (1. - livery.night) * loss;
+                    views::train_body(c, scene, &view, livery, x, 219, true);
+                }
+                if tunnel.is_none() {
+                    landscape::poles(
+                        c,
+                        &scene.catenary_poles,
+                        &scene.district,
+                        &view,
+                        light,
+                        camera,
+                    );
+                }
             }
         }
         c.checkpoint("railway");
-        if self.layers.atmosphere {
+        if self.layers.atmosphere && tunnel.is_none() {
             atmosphere::precipitation(c, weather, light, scene.district.map.key, seconds);
         }
         c.checkpoint("weather");
         if mode == Mode::Train && camera == Camera::Carriage {
-            let (dx, dy) = crate::animation::train_suspension(seconds, scene.pose.speed);
+            let (dx, dy) = crate::animation::train_suspension(x - scene.origin, scene.pose.speed);
             c.offset_view(dx, dy, (84, 36, 312, 147));
         }
         if !self.layers.carriage {
             return;
         }
+        let mut reflection = light;
+        reflection.night *= 1. - loss;
         match (camera, mode) {
             (Camera::Window, Mode::Train) => {
                 art::frame(c, light);
                 if self.layers.atmosphere {
                     atmosphere::glass_rain(c, weather, light, seconds);
                 }
-                views::window_reflections(c, light, seconds, seed, region);
+                views::window_reflections(c, reflection, seconds, seed, region);
             }
             (Camera::Carriage, Mode::Train) => {
                 if self.layers.atmosphere {
                     atmosphere::glass_rain(c, weather, light, seconds);
                 }
                 views::carriage(c, light, seconds);
-                views::window_reflections(c, light, seconds, seed, region);
+                views::window_reflections(c, reflection, seconds, seed, region);
             }
             (Camera::Driver, Mode::Train | Mode::Drive) => views::cab(c, light, mode),
             (Camera::Landscape | Camera::Driver, Mode::Sail) => views::bow(c, light, seconds),
@@ -346,14 +378,6 @@ fn opposing_train(c: &mut Canvas, scene: &Scene, view: &projection::View, light:
     };
     let px = view.track_x(other);
     if (-190..690).contains(&px) {
-        views::train_body(
-            c,
-            px - 135,
-            196,
-            3,
-            scene.district.region,
-            light,
-            scene.seed ^ 341,
-        );
+        views::train_body(c, scene, view, light, other, 196, false);
     }
 }

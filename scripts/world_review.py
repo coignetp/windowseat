@@ -13,6 +13,7 @@ import struct
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
+GENERATION = 4
 
 
 def legacy():
@@ -36,7 +37,7 @@ def legacy():
                         ROOT / "target/release/windowseat",
                         "--no-save",
                         "--generation",
-                        "3",
+                        str(GENERATION),
                         "--world",
                         world,
                         "--seed",
@@ -111,7 +112,7 @@ def resolve(a):
     frames = max(1, round(a.seconds * a.fps))
     return dict(
         schema=1,
-        generation=3,
+        generation=GENERATION,
         seed=a.seed,
         world=a.world,
         minutes=a.minutes,
@@ -304,7 +305,7 @@ def capture(case, path, loop=False):
         or set(case["layers"]) - set(LAYERS)
     ):
         raise ValueError("invalid stage, freeze or layers")
-    if case["schema"] != 1 or case["generation"] != 3:
+    if case["schema"] != 1 or case["generation"] != GENERATION:
         raise ValueError("unsupported schema or generation")
     out = directory(path)
     save(out / "manifest.json", case)
@@ -472,7 +473,7 @@ def replay_sweep(ranking_path, world, seed, output):
     for camera in ("window", "landscape"):
         case = dict(
             schema=1,
-            generation=3,
+            generation=GENERATION,
             seed=seed,
             world=world,
             minutes=540,

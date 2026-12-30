@@ -221,12 +221,20 @@ fn check_boundary(world: &World, x: f64, boundary: &str) {
             max_width + 1e-8,
         );
         for z in [section.shore, sail, section.opposite] {
-            sample(z).near_zero("water surface elevation (m)", map.elevation(Point { x, z }), 1e-8);
+            sample(z).near_zero(
+                "water surface elevation (m)",
+                map.elevation(Point { x, z }),
+                1e-8,
+            );
         }
         for z in [section.shore, section.opposite] {
             let below = map.elevation(Point { x, z: z - STEP });
             let above = map.elevation(Point { x, z: z + STEP });
-            sample(z).near_zero("transverse bank grade change (m/m)", (above + below) / STEP, 0.008);
+            sample(z).near_zero(
+                "transverse bank grade change (m/m)",
+                (above + below) / STEP,
+                0.008,
+            );
         }
     }
 
@@ -296,29 +304,7 @@ fn injected_height_jump_at_a_chunk_edge_is_rejected() {
 
 fn district_at(world: &World, x: f64) -> District {
     let stations = transport::around(world.seed, world.region, x);
-    District {
-        region: world.region,
-        map: world.geography(),
-        stops: stations.iter().map(|s| s.x).collect(),
-        lamps: stations
-            .iter()
-            .flat_map(|station| [-33.0, 44.0].map(|offset| crate::geography::Point {
-                x: station.x + offset,
-                z: 11.2,
-            }))
-            .collect(),
-        shelters: stations
-            .iter()
-            .map(|station| {
-                let design = station.number.rem_euclid(3) as usize;
-                crate::geography::Point {
-                    x: station.x + [17.0, 21.0, 19.0][design],
-                    z: 12.6,
-                }
-            })
-            .collect(),
-        landmarks: world.landmarks(x),
-    }
+    District::new(world, x, &stations)
 }
 
 #[test]
@@ -365,7 +351,10 @@ fn check_bridge(world: &mut World, bridge: Landmark) {
         mode: Mode::Walk,
         navigation: Some(Navigation {
             at: 0.0,
-            point: Point { x: bridge.x, z: 0.0 },
+            point: Point {
+                x: bridge.x,
+                z: 0.0,
+            },
             course: None,
         }),
         ..Ride::default()
@@ -412,7 +401,8 @@ fn check_bridge(world: &mut World, bridge: Landmark) {
         sample.near_zero("bridge endpoint alignment error (m)", joint - end, 1e-8);
         sample.near_zero(
             "bridge endpoint height error (m)",
-            previous_top.unwrap_or(f64::NAN) - map.elevation(Point { x: end, z })
+            previous_top.unwrap_or(f64::NAN)
+                - map.elevation(Point { x: end, z })
                 - crate::scene::BRIDGE_RAIL_HEIGHT,
             1e-8,
         );
@@ -471,8 +461,7 @@ fn verge_plants_clear_routes_and_water_at_chunk_edges() {
                         matches!(
                             feature.kind,
                             crate::world::FeatureKind::Tree | crate::world::FeatureKind::Grass
-                        )
-                            && world.feature_accepted(feature.key)
+                        ) && world.feature_accepted(feature.key)
                     })
                     .map(|feature| {
                         let point = scene.district.map.feature(feature, 0.0);
@@ -507,8 +496,13 @@ fn verge_plants_clear_routes_and_water_at_chunk_edges() {
                     }
                     count += 1;
                     let Point { x, z } = plant.point;
-                    let ground = scene.district.elevation(plant.point, scene.district.map.section(x));
-                    assert_eq!(plant.altitude, ground.meters, "{region} seed {seed} at ({x}, {z})");
+                    let ground = scene
+                        .district
+                        .elevation(plant.point, scene.district.map.section(x));
+                    assert_eq!(
+                        plant.altitude, ground.meters,
+                        "{region} seed {seed} at ({x}, {z})"
+                    );
                     let map = scene.district.map;
                     let section = map.section(x);
                     assert!(

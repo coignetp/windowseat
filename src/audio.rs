@@ -34,7 +34,7 @@ struct Controls {
     tail: AtomicU32,
     dropped: AtomicU32,
     underruns: AtomicU32,
-    environment: [AtomicU32; 5],
+    environment: [AtomicU32; 6],
 }
 
 impl Controls {
@@ -95,7 +95,7 @@ pub struct Mixer {
     air: f32,
     gain: f32,
     cue: Option<(StationCue, f32)>,
-    environment: [f32; 5],
+    environment: [f32; 6],
     voices: [f32; 4],
     step: f32,
 }
@@ -113,7 +113,7 @@ impl Mixer {
             air: 0.0,
             gain: 0.0,
             cue: None,
-            environment: [0., 0., 0., 0., 1.],
+            environment: [0., 0., 0., 0., 1., 0.],
             voices: [0.; 4],
             step: 0.,
         }
@@ -131,7 +131,7 @@ impl Mixer {
         enabled: bool,
     ) {
         let channels = channels.max(1);
-        let [brake, cover, bridge, market, rate] = self.environment;
+        let [brake, cover, bridge, market, rate, tunnel] = self.environment;
         let cadence = (speed * rate / 14.).max(0.);
         let selected = mode_id(mode) as usize;
         let target_gain = if enabled { volume.clamp(0.0, 1.0) } else { 0.0 };
@@ -165,7 +165,8 @@ impl Mixer {
                 * (drive * self.air * 0.32
                     + sail * self.low * (0.62 + beat * 0.38)
                     + walk * self.air * (1. - self.step * 6.).max(0.) * 0.87);
-            let location = market * self.low * (0.23 + 0.12 * beat)
+            let location = tunnel * train * motion * (self.low * 0.39 + 0.025 * hum)
+                + market * self.low * (0.23 + 0.12 * beat)
                 + bridge * train * motion * (self.low * 0.32 + 0.04 * hum)
                 + train * brake * (self.air * 0.32 + (self.hum_phase * TAU * 13.).sin() * 0.03);
             let mut door = 0.;
@@ -254,15 +255,15 @@ impl Audio {
                 }
             }
             self.previous = Some((ride.seed, ride.region, ride.train_offset, time));
-            let eta = ride.train().eta;
-            if eta > 0. && eta < 25. {
-                brake = ((25. - eta) / 10.).min(1.) as f32;
-            }
+            brake = (-ride.train().acceleration).clamp(0., 1.) as f32;
         } else {
             self.previous = None;
         }
         let point = scene.pose.point;
         let district = &scene.district;
+        let tunnel = district.railway.tunnel(point);
+        let loss = tunnel.map_or(0., |t| t.light_loss(point));
+        let exposure = tunnel.map_or(1., |t| t.exposure(point));
         let cover = district
             .shelters
             .iter()
@@ -289,13 +290,14 @@ impl Audio {
             bridge as f32,
             market as f32,
             rate as f32,
+            loss,
         ]) {
             slot.store(value.to_bits(), Ordering::Relaxed);
         }
         self.controls.set(
             ride.mode,
-            scene.weather.sound_level,
-            scene.weather.wind,
+            scene.weather.sound_level * exposure,
+            scene.weather.wind * (1. - loss),
             scene.pose.speed.abs() as f32,
             self.volume,
             true,

@@ -78,15 +78,105 @@ pub struct WeatherDefinition {
 }
 
 const CATALOG: [WeatherDefinition; 9] = [
-    WeatherDefinition { id: Weather::Auto, cold_climate: false, transition_seconds: 90.0, cover: 0.38, rain: 0.0, fog: 0.0, snow: 0.0, storm: 0.0, sound_level: 0.08 },
-    WeatherDefinition { id: Weather::Clear, cold_climate: false, transition_seconds: 65.0, cover: 0.03, rain: 0.0, fog: 0.0, snow: 0.0, storm: 0.0, sound_level: 0.0 },
-    WeatherDefinition { id: Weather::PartlyCloudy, cold_climate: false, transition_seconds: 90.0, cover: 0.38, rain: 0.0, fog: 0.0, snow: 0.0, storm: 0.0, sound_level: 0.08 },
-    WeatherDefinition { id: Weather::Drizzle, cold_climate: false, transition_seconds: 95.0, cover: 0.62, rain: 0.24, fog: 0.10, snow: 0.0, storm: 0.0, sound_level: 0.20 },
-    WeatherDefinition { id: Weather::Rain, cold_climate: false, transition_seconds: 115.0, cover: 0.88, rain: 0.68, fog: 0.28, snow: 0.0, storm: 0.0, sound_level: 0.68 },
-    WeatherDefinition { id: Weather::Fog, cold_climate: false, transition_seconds: 120.0, cover: 0.62, rain: 0.0, fog: 0.91, snow: 0.0, storm: 0.0, sound_level: 0.05 },
-    WeatherDefinition { id: Weather::Sleet, cold_climate: true, transition_seconds: 110.0, cover: 0.92, rain: 0.38, fog: 0.36, snow: 0.46, storm: 0.0, sound_level: 0.54 },
-    WeatherDefinition { id: Weather::Snow, cold_climate: true, transition_seconds: 125.0, cover: 0.78, rain: 0.0, fog: 0.40, snow: 0.82, storm: 0.0, sound_level: 0.42 },
-    WeatherDefinition { id: Weather::Storm, cold_climate: false, transition_seconds: 100.0, cover: 1.0, rain: 1.0, fog: 0.44, snow: 0.0, storm: 1.0, sound_level: 1.0 },
+    WeatherDefinition {
+        id: Weather::Auto,
+        cold_climate: false,
+        transition_seconds: 90.0,
+        cover: 0.38,
+        rain: 0.0,
+        fog: 0.0,
+        snow: 0.0,
+        storm: 0.0,
+        sound_level: 0.08,
+    },
+    WeatherDefinition {
+        id: Weather::Clear,
+        cold_climate: false,
+        transition_seconds: 65.0,
+        cover: 0.03,
+        rain: 0.0,
+        fog: 0.0,
+        snow: 0.0,
+        storm: 0.0,
+        sound_level: 0.0,
+    },
+    WeatherDefinition {
+        id: Weather::PartlyCloudy,
+        cold_climate: false,
+        transition_seconds: 90.0,
+        cover: 0.38,
+        rain: 0.0,
+        fog: 0.0,
+        snow: 0.0,
+        storm: 0.0,
+        sound_level: 0.08,
+    },
+    WeatherDefinition {
+        id: Weather::Drizzle,
+        cold_climate: false,
+        transition_seconds: 95.0,
+        cover: 0.62,
+        rain: 0.24,
+        fog: 0.10,
+        snow: 0.0,
+        storm: 0.0,
+        sound_level: 0.20,
+    },
+    WeatherDefinition {
+        id: Weather::Rain,
+        cold_climate: false,
+        transition_seconds: 115.0,
+        cover: 0.88,
+        rain: 0.68,
+        fog: 0.28,
+        snow: 0.0,
+        storm: 0.0,
+        sound_level: 0.68,
+    },
+    WeatherDefinition {
+        id: Weather::Fog,
+        cold_climate: false,
+        transition_seconds: 120.0,
+        cover: 0.62,
+        rain: 0.0,
+        fog: 0.91,
+        snow: 0.0,
+        storm: 0.0,
+        sound_level: 0.05,
+    },
+    WeatherDefinition {
+        id: Weather::Sleet,
+        cold_climate: true,
+        transition_seconds: 110.0,
+        cover: 0.92,
+        rain: 0.38,
+        fog: 0.36,
+        snow: 0.46,
+        storm: 0.0,
+        sound_level: 0.54,
+    },
+    WeatherDefinition {
+        id: Weather::Snow,
+        cold_climate: true,
+        transition_seconds: 125.0,
+        cover: 0.78,
+        rain: 0.0,
+        fog: 0.40,
+        snow: 0.82,
+        storm: 0.0,
+        sound_level: 0.42,
+    },
+    WeatherDefinition {
+        id: Weather::Storm,
+        cold_climate: false,
+        transition_seconds: 100.0,
+        cover: 1.0,
+        rain: 1.0,
+        fog: 0.44,
+        snow: 0.0,
+        storm: 1.0,
+        sound_level: 1.0,
+    },
 ];
 
 pub fn catalog() -> &'static [WeatherDefinition] {
@@ -94,7 +184,10 @@ pub fn catalog() -> &'static [WeatherDefinition] {
 }
 
 fn definition(id: Weather) -> WeatherDefinition {
-    *catalog().iter().find(|entry| entry.id == id).unwrap_or(&CATALOG[0])
+    *catalog()
+        .iter()
+        .find(|entry| entry.id == id)
+        .unwrap_or(&CATALOG[0])
 }
 
 fn eligible(id: Weather, region: Region) -> bool {
@@ -234,7 +327,11 @@ pub fn conditions(ride: &Ride) -> Conditions {
         return Conditions::from_definition(ride.weather);
     }
     let key = hash(ride.seed ^ (ride.region as u64 + 0xd252));
-    let age = if ride.still { 0.0 } else { ride.elapsed.max(0.0) };
+    let age = if ride.still {
+        0.0
+    } else {
+        ride.elapsed.max(0.0)
+    };
     let slot = (age / SLOT_SECONDS).floor() as i64;
     sample_auto(ride, age, slot, key)
 }

@@ -38,6 +38,11 @@ struct Case {
     inputs: Vec<(u32, f64, f64)>,
     #[serde(default)]
     passes: bool,
+    /// Optional exact event times. Timetable boundaries rarely fall on a video tick.
+    #[serde(default)]
+    times: Vec<f64>,
+    #[serde(default)]
+    station_masks: bool,
 }
 
 fn candidates(world: &World, x: f64) -> Value {
@@ -133,11 +138,13 @@ fn trace(scene: &Scene, camera: Camera) -> Value {
             Object::BicycleRack(id) => (format!("rack-{id}"), "rack"),
             Object::GroundCover(id) => (format!("cover-{id}"), "cover"),
             Object::Verge(id, _) => (format!("verge-{id}"), "verge"),
+            Object::StationDetail(_, role, key) => (format!("{role:?}-{key}"), "station-detail"),
             Object::Station(i) => (format!("station-{}", scene.stations[i].number), "station"),
             other => {
                 let name = match other {
                     Object::Attachment(_) => "flag",
                     Object::Lamp => "lamp",
+                    Object::Signal(_) => "signal",
                     Object::WaterBridge { .. } => "span",
                     Object::BridgePost { .. } => "post",
                     Object::Buoy(_) => "buoy",
@@ -177,7 +184,7 @@ fn trace(scene: &Scene, camera: Camera) -> Value {
         })
         .collect();
     json!({
-        "tracks":tracks,"camera":scene.director,"active":active,
+        "tracks":tracks,"layouts":scene.district.layouts,"visit":scene.visit,"railway":scene.district.railway,"camera":scene.director,"active":active,
         "weather":format!("{:?}",scene.weather),"light":[scene.light.horizon,scene.light.water],
         "train_x":scene.pose.point.x,"landmarks":landmarks,
         "observer":{"x":scene.pose.point.x,"z":scene.pose.point.z,
@@ -194,7 +201,11 @@ fn footprint(full: &[u8], omitted: &[u8], width: usize) -> Value {
     let mut bounds: Option<[usize; 4]> = None;
     let mut pixels = 0;
     let mut strong = 0;
-    for (i, (a, b)) in full.chunks_exact(3).zip(omitted.chunks_exact(3)).enumerate() {
+    for (i, (a, b)) in full
+        .chunks_exact(3)
+        .zip(omitted.chunks_exact(3))
+        .enumerate()
+    {
         if a == b {
             continue;
         }
@@ -277,8 +288,15 @@ fn opening(world: &mut World) -> Value {
 // complete frames as well as anchors, including one intermediate 60 Hz tick.
 fn shore(seed: u64, region: Region, mode: Mode) -> Value {
     let mut ride = Ride {
-        seed, region, mode, landscape: Landscape::Shore, camera: Camera::Landscape,
-        elapsed: 14.0, minutes: 540.0, weather: Weather::Clear, ..Ride::default()
+        seed,
+        region,
+        mode,
+        landscape: Landscape::Shore,
+        camera: Camera::Landscape,
+        elapsed: 14.0,
+        minutes: 540.0,
+        weather: Weather::Clear,
+        ..Ride::default()
     };
     let mut world = World::for_ride(&ride);
     let mut renderer = Renderer::new(&ride, true);
@@ -407,8 +425,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             camera: Camera::Director,
             ..Ride::default()
         };
-        let stop = transport::station(seed, region, 1);
-        let mut events = json!({"arrival":stop.arrival,"departure":stop.arrival+stop.dwell,"station":stop.arrival+stop.dwell/2.});
+        let number = std::env::args()
+            .nth(5)
+            .map(|s| s.parse())
+            .transpose()?
+            .unwrap_or(1);
+        let stop = transport::station(seed, region, number);
+        let mut events = json!({"arrival":stop.arrival,"departure":stop.arrival+stop.dwell,
+            "station":stop.arrival+stop.dwell/2., "number":number,"name":stop.name,
+            "x":stop.x,"generation":GENERATION});
         for i in 1..1800 {
             ride.elapsed = i as f64;
             let shot = windowseat::director::decision(&ride, &world);
@@ -431,6 +456,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 break;
             }
         }
+        let mut tunnels = BTreeMap::new();
+        for n in 0..48 {
+            let a = transport::station(seed, region, n);
+            let b = transport::station(seed, region, n + 1);
+            for spot in world.leg_landmarks(&a, &b) {
+                if let Some(t) = windowseat::world::railway::Tunnel::from_canyon(&spot) {
+                    let size = if t.end - t.start < 200. {
+                        "short"
+                    } else {
+                        "long"
+                    };
+                    tunnels.entry(size).or_insert_with(|| {
+                        json!({
+                            "geometry": t,
+                            "entry": transport::leg_time_at(&a, &b, t.start),
+                            "exit": transport::leg_time_at(&a, &b, t.end),
+                            "bend": transport::leg_time_at(&a, &b, t.start - 620.)
+                        })
+                    });
+                }
+            }
+            if tunnels.len() == 2 {
+                break;
+            }
+        }
+        events["tunnels"] = json!(tunnels);
         println!("{events}");
         return Ok(());
     }
@@ -443,6 +494,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(c.schema == 1 && c.generation == GENERATION);
     let [width, height] = c.size;
     assert!(matches!(c.size, [320, 180] | [480, 270]) && c.fps > 0 && c.frames > 0);
+    assert!(
+        c.times.is_empty()
+            || (c.times.len() == c.frames as usize
+                && c.times.iter().all(|t| t.is_finite() && t.abs() <= 1e12))
+    );
     let mut ride = Ride {
         seed: c.seed,
         region: c.world,
@@ -472,7 +528,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut last: Vec<u8> = Vec::new();
     let initial = ride.pose();
     for tick in 0..c.frames {
-        let t = c.start + tick as f64 / c.fps as f64;
+        let t = c
+            .times
+            .get(tick as usize)
+            .copied()
+            .unwrap_or(c.start + tick as f64 / c.fps as f64);
         engine.advance(&mut ride, t);
         for &(at, turn, gas) in &c.inputs {
             if at == tick {
@@ -490,9 +550,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             world = World::for_ride(&ride);
         }
         world.load(x);
-        let load = start.elapsed().as_micros();
+        let load_elapsed = start.elapsed();
+        let load = load_elapsed.as_micros();
         let mut row = json!({"tick":tick,"time":t,"x":x,"speed":pose.speed});
-        let mut timing = json!({"load_us":load,"chunks":world.count()});
+        if c.mode == Mode::Train {
+            let train = ride.train();
+            row["acceleration"] = json!(train.acceleration);
+            row["jerk"] = json!(train.jerk);
+            row["inverse"] = json!(transport::train_time_at(c.seed, c.world, x));
+        }
+        let mut timing =
+            json!({"load_us":load,"load_ns":load_elapsed.as_nanos(),"chunks":world.count()});
         assert!(world.count() <= CACHE_LIMIT);
         if c.stage == "world" {
             row["world"] = verify(&mut world, x);
@@ -504,6 +572,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let start = Instant::now();
             let mut scene = Scene::sample_at_pose(&mut world, &sample, pose);
             timing["sample_us"] = json!(start.elapsed().as_micros());
+            timing["sample_ns"] = json!(start.elapsed().as_nanos());
             row["scene"] = trace(&scene, c.camera);
             if c.stage == "pixels" || c.stage == "motion" {
                 if c.passes {
@@ -512,6 +581,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let start = Instant::now();
                 art.frame_scene(&ride, &scene, width, height, &mut rgb);
                 timing["draw_us"] = json!(start.elapsed().as_micros());
+                timing["draw_ns"] = json!(start.elapsed().as_nanos());
                 if c.stage == "motion" && !last.is_empty() {
                     let delta: u64 = rgb
                         .iter()
@@ -578,10 +648,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         if row["scene"]["tracks"].get(&id).is_none() {
                             continue;
                         }
+                        if c.station_masks {
+                            if let Object::Station(j) = scene.objects[i].object {
+                                // Keep post, panel and spacing. Only the ink changes, so rain,
+                                // foreground objects, glass and frame all affect the final mask.
+                                let blank = " ".repeat(scene.stations[j].name.chars().count());
+                                let name = std::mem::replace(&mut scene.stations[j].name, blank);
+                                art.frame_scene(&ride, &scene, width, height, &mut rgb);
+                                scene.stations[j].name = name;
+                                row["lettering"][&id] = footprint(&last, &rgb, width as usize);
+                                for (p, q) in rgb.chunks_exact_mut(3).zip(last.chunks_exact(3)) {
+                                    p.fill(if p != q { 255 } else { 0 });
+                                }
+                                png(
+                                    &dir.join(format!("{tick}-{id}-ink.png")),
+                                    width,
+                                    height,
+                                    &rgb,
+                                )?;
+                            }
+                        }
                         let subject = scene.objects.remove(i);
                         art.frame_scene(&ride, &scene, width, height, &mut rgb);
                         scene.objects.insert(i, subject);
-                        subjects.insert(id, footprint(&last, &rgb, width as usize));
+                        subjects.insert(id.clone(), footprint(&last, &rgb, width as usize));
+                        if c.station_masks && id.starts_with("station-") {
+                            for (p, q) in rgb.chunks_exact_mut(3).zip(last.chunks_exact(3)) {
+                                p.fill(if p != q { 255 } else { 0 });
+                            }
+                            png(&dir.join(format!("{tick}-{id}.png")), width, height, &rgb)?;
+                        }
                     }
                     row["subjects"] = json!(subjects);
                 }

@@ -100,9 +100,19 @@ impl Ride {
         let time = self.travel_time();
         if self.mode == Mode::Train {
             let train = self.train();
+            let line = if matches!(self.region, Region::Alpine | Region::Nordlys) {
+                crate::world::World::new(self.seed, self.region)
+                    .railway(train.x)
+                    .alignment(train.x)
+            } else {
+                Default::default()
+            };
             return Pose {
-                point: Point { x: train.x, z: 0.0 },
-                heading: 0.0,
+                point: Point {
+                    x: train.x,
+                    z: line.z,
+                },
+                heading: line.slope.atan().to_degrees(),
                 speed: if self.still { 0.0 } else { train.speed },
             };
         }

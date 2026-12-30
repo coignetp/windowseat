@@ -1,5 +1,5 @@
-use crate::random::{hash, unit};
 use crate::pixels::{mix, rgb, Canvas, Color, HEIGHT, WIDTH};
+use crate::random::{hash, unit};
 use crate::sky::{Light, HORIZON};
 
 const FAR: &[(i32, i32)] = &[

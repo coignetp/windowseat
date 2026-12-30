@@ -56,7 +56,7 @@ the corridor and constant throttle.
 ## Recording and WebAssembly
 
 Use [the example](examples/journeys.rs) to generate schema 1 JSON for world
-generation 3. Supply up to 4096 inputs in nondecreasing absolute seconds.
+generation 4. Supply up to 4096 inputs in nondecreasing absolute seconds.
 Equal times preserve array order. Steering takes a turn in degrees and a
 throttle delta from −1 to 1. Follow, reverse and transfer are separate
 actions. Re-prepare after editing the recording to discard old checkpoints.

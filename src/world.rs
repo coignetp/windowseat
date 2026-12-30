@@ -7,7 +7,7 @@ use crate::transport;
 use std::collections::{hash_map::RandomState, BTreeMap};
 use std::hash::BuildHasher;
 
-pub const GENERATION: u32 = 3;
+pub const GENERATION: u32 = 4;
 pub const BRIDGE_RAIL_HEIGHT: f64 = 1.6;
 pub const CHUNK: f64 = 768.0;
 const CACHE_RADIUS: i64 = 4;
@@ -101,6 +101,20 @@ pub struct Feature {
     pub kind: FeatureKind,
 }
 
+impl Feature {
+    pub fn clearance(&self) -> f64 {
+        match self.kind {
+            FeatureKind::House => 5.7,
+            FeatureKind::Tower => 9.3,
+            FeatureKind::Car => 2.35,
+            FeatureKind::Tree => 1.8,
+            FeatureKind::Person => 0.36,
+            FeatureKind::Grass => 0.45,
+            FeatureKind::Boat => 3.4,
+        }
+    }
+}
+
 /// A persistent, world-anchored object selected from the seeded world.
 /// Renderer-specific shape and animation state are added when sampling a scene.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,29 +123,14 @@ pub struct Scenery {
     pub kind: SceneryKind,
 }
 
-/// Shared world-space anchors for the fixed parts of a station. Consumers
-/// use these coordinates for drawing, ground support, shelter and lighting.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct StationLayout {
-    pub design: usize,
-    pub sign: Point,
-    pub shelter: Point,
-    pub lamps: [Point; 2],
-}
-
-pub fn station_layout(station: &transport::Station) -> StationLayout {
-    let design = station.number.rem_euclid(3) as usize;
-    StationLayout {
-        design,
-        sign: Point { x: station.x + 48.0, z: 7.2 },
-        shelter: Point { x: station.x + [17.0, 21.0, 19.0][design], z: 12.6 },
-        lamps: [-33.0, 44.0].map(|offset| Point { x: station.x + offset, z: 11.2 }),
-    }
-}
+pub mod railway;
+pub mod station;
+pub use station::{station_layout, StationLayout};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SceneryKind {
     Station(i64),
+    StationDetail(i64, station::Role, u64),
     Shelter(usize),
     Planter(u64),
     BicycleRack(u64),
@@ -348,6 +347,10 @@ impl World {
         })
     }
 
+    pub fn railway(&self, x: f64) -> railway::Railway {
+        railway::Railway::new(&self.landmarks(x))
+    }
+
     pub fn water(&self, x: f64) -> f32 {
         water_from_landmarks(self.region, &self.landmarks(x), x)
     }
@@ -388,42 +391,18 @@ impl World {
     /// Generate fixed station, roadside, and junction props around a sampled
     /// position. Their coordinates and identities depend only on the world.
     pub fn scenery(&self, position: Point) -> Vec<Scenery> {
-        let map = self.geography();
         let stations = self.stations(position.x);
-        let mut objects = Vec::new();
-        for station in &stations {
-            let layout = station_layout(station);
-            let design = layout.design;
-            objects.push(Scenery {
-                point: layout.sign,
-                kind: SceneryKind::Station(station.number),
-            });
-            objects.push(Scenery {
-                point: layout.shelter,
-                kind: SceneryKind::Shelter(design),
-            });
-            let id = hash(map.key ^ station.number as u64 ^ 0x7d91);
-            let detail = match design {
-                1 => Some((
-                    Point { x: station.x + 12.0, z: 10.1 },
-                    SceneryKind::Planter(id),
-                )),
-                2 => Some((
-                    Point { x: station.x + 56.0, z: 10.1 },
-                    SceneryKind::BicycleRack(id),
-                )),
-                _ => None,
-            };
-            if let Some((point, kind)) = detail {
-                objects.push(Scenery { point, kind });
-            }
-            for point in layout.lamps {
-                objects.push(Scenery {
-                    point,
-                    kind: SceneryKind::Lamp,
-                });
-            }
-        }
+        let layouts: Vec<_> = stations.iter().map(station_layout).collect();
+        self.scenery_with_layouts(position, &layouts)
+    }
+
+    pub(crate) fn scenery_with_layouts(
+        &self,
+        position: Point,
+        layouts: &[StationLayout],
+    ) -> Vec<Scenery> {
+        let map = self.geography();
+        let mut objects: Vec<_> = layouts.iter().flat_map(StationLayout::scenery).collect();
 
         let first = (position.x / 34.0).floor() as i64;
         for i in first - 23..=first + 23 {
@@ -529,6 +508,7 @@ impl World {
         }
 
         let mut bridge_objects = Vec::new();
+        let railway = self.railway(position.x);
         for bridge in self.landmarks(position.x).into_iter().filter(|spot| {
             spot.kind == LandmarkKind::Bridge && (spot.x - position.x).abs() < spot.radius + 2200.0
         }) {
@@ -537,12 +517,9 @@ impl World {
             for side in [-2.4, 2.4] {
                 for bay in 0..bays {
                     let x = start + f64::from(bay) * 5.0;
-                    let next = Point {
-                        x: (x + 5.0).min(bridge.x + bridge.radius),
-                        z: side,
-                    };
+                    let next = railway.point((x + 5.0).min(bridge.x + bridge.radius), side);
                     bridge_objects.push(Scenery {
-                        point: Point { x, z: side },
+                        point: railway.point(x, side),
                         kind: SceneryKind::BridgePost {
                             top: map.elevation(next) + BRIDGE_RAIL_HEIGHT,
                             next,
@@ -651,21 +628,29 @@ impl World {
         if self.landscape == Landscape::Shore {
             return Vec::new();
         }
+        let railway = self.railway(x);
+        let stops = self.stations(x);
         let first = ((x - 410.0) / 153.0).floor() as i64;
         (0..8)
             .map(|offset| {
                 let index = first + offset;
                 let key = self.key() ^ index as u64;
                 let along = index as f64 * 153.0 + 125.0 + f64::from(unit(key)) * 15.0;
+                // Keep the masts outside the nameboard sightline at a stop.
+                let along = stops
+                    .iter()
+                    .find(|s| (27.0..69.).contains(&(along - s.x)))
+                    .map_or(along, |s| s.x + 69.);
                 CatenaryPole {
-                    point: Point {
-                        x: along,
-                        // Keep the wireside poles beside the railway on the
-                        // viewer-facing bank, rather than back by the road.
-                        z: -12.0,
-                    },
+                    point: railway.point(along, -12.),
                     key,
                 }
+            })
+            .filter(|pole| {
+                !railway
+                    .tunnels
+                    .iter()
+                    .any(|t| (t.start..=t.end).contains(&pole.point.x))
             })
             .collect()
     }

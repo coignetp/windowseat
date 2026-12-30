@@ -6,7 +6,7 @@ together. Record new results against the candidate revision. The
 
 ## First ride
 
-Use generation 3, Komorebi, seed 1984, Window, clear weather and a
+Use generation 4, Komorebi, seed 1984, Window, clear weather and a
 09:00 start. Watch from launch through the first departure after arrival.
 Listen to nothing on this pass. Write down the first moment you want to
 look away and what drew your attention. Replay that moment in Carriage
@@ -17,15 +17,15 @@ with the landscape itself.
 cargo build --release --locked
 mkdir -p target/plan-review
 bin=target/release/windowseat
-"$bin" --no-save --generation 3 --seed 1984 --world komorebi --time 09:00 --weather clear --camera window
+"$bin" --no-save --generation 4 --seed 1984 --world komorebi --time 09:00 --weather clear --camera window
 ```
 
 For a quick comparison, capture the same water opening through the
 window and on the diagnostic map. Repeat at 480x270 for browser scale.
 
 ```sh
-"$bin" --no-save --generation 3 --seed 1984 --world komorebi --time 09:00 --weather clear --camera window --at 410.741 --resolution 320x180 --export target/plan-review/window.png
-"$bin" --no-save --generation 3 --seed 1984 --world komorebi --time 09:00 --weather clear --camera window --at 410.741 --resolution 320x180 --diagnostic --export target/plan-review/map.png
+"$bin" --no-save --generation 4 --seed 1984 --world komorebi --time 09:00 --weather clear --camera window --at 410.741 --resolution 320x180 --export target/plan-review/window.png
+"$bin" --no-save --generation 4 --seed 1984 --world komorebi --time 09:00 --weather clear --camera window --at 410.741 --resolution 320x180 --diagnostic --export target/plan-review/map.png
 ```
 
 Repeat with seed 1985 and its own water pins. Keep the HUD hidden.

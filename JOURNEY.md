@@ -2,6 +2,8 @@
 
 [Roadmap](PLAN.md) · [Station overhaul](STATIONS.md) · [Current queue](NEXT.md)
 
+P0–P2 implementation is complete in generation 4 and its evidence is in the
+[completion record](REVIEW.md#p0-p2-station-and-train-completion--2026-12-30).
 P2–P6 continue the ride beyond the platform. Collect P5 measurements with
 the first P0 captures and repeat them after every iteration. The dedicated
 optimization pass follows the denser scenes so it can address measured costs.
@@ -27,41 +29,35 @@ and [listening checklist](RIDE.md#native-listening-session) for live review.
 
 ## P3 · World composition
 
-Use P1 entrances as fixed destinations. Keep the [existing opening review](NEXT.md#explain-two-openings)
-available throughout. The following order prevents decorative detail from
-covering a missing path or unsupported building.
+Use P1 entrances as fixed destinations. Export the same seed, time, weather,
+camera and dimensions for before/after comparisons. Each item below requires
+a machine check plus retained route evidence; visual judgments stay open
+until a person watches the clips at 1×.
 
-1. **Map the approach.** Export both sides of two consecutive stops per
-   region. Mark track, platform, water, slopes, roads, parcels, access paths
-   and protected views. Compare the same stretch from a moving train and a
-   fixed lookout. Save the longest empty and most crowded intervals.
-2. **Connect the settlement.** Link entrance to street or trail. Place
-   buildings along reachable frontages and cluster services near larger
-   stations. Reject footprints crossing tracks, water or existing buildings.
-   Test path connectivity and collision bounds across chunk edges.
-3. **Shape the outskirts.** Reduce building density gradually. Align field
-   edges, fences, hedges and service paths with parcels. Derive vegetation
-   patches from soil and exposure. Compare an approach, a village edge and
-   open country from both directions of travel.
-4. **Repair transitions.** Blend bank height, ground cover and materials
-   across river, coast, mountain and settlement boundaries. Check bridges
-   at both ends, water under boats, slope contact and seam replay after
-   eviction. Keep station ramps and crossings clear.
-5. **Protect the view.** Rank repeated arrangements and uninterrupted
-   blockages across seeds. Inspect the Komorebi bay at 413.35–415.67 s
-   and Cyberpunk 31 near 2382.452 s. Compare the map, projected mask and
-   visible image before moving a subject. Preserve justified occlusion.
+| ID | Work and acceptance | Automated evidence | Human evidence |
+| --- | --- | --- | --- |
+| 3.1a | Export both sides of two consecutive stops in every region. Include track, platform, water, slopes, road, parcels, path and protected-view layers. | World review manifest records seed, stops, camera, scale and coverage for every layer. | Train approach and fixed lookout clips share exact clock/weather. |
+| 3.1b | Report the longest empty stretch and densest interval per region and direction. | Deterministic sweep report groups world-space intervals by region and seed. | Confirm each reported extreme looks like a real gap or crowding problem. |
+| 3.2a | Connect each entrance to a continuous street or trail; keep services inside reachable station catchments. | Reachability from entrance to street/service nodes; failure includes stable object keys. | Inspect representative small and major stops. |
+| 3.2b | Reject building and service footprints that touch rail reserve, water, unsupported slopes or another building. | Footprint, support and collision checks across chunk boundaries, reversed query order and eviction. | Review any accepted footprint within one clearance of a protected route. |
+| 3.3a | Fade settlement density by distance; align fields, fences, hedges and paths to parcel edges. | Density bins are monotone outside station catchments; parcel boundaries remain supported. | Compare approach, village edge and open country in both directions. |
+| 3.3b | Place vegetation from soil, exposure and stable world keys. | Repeated and cold-cache renders match; plant footprints are supported and clear of routes. | Check patch silhouettes at near and far scale. |
+| 3.4a | Blend coast, river, mountain and settlement transitions without steps or material pops. | Height/color deltas sampled across transition and chunk seams stay within documented limits. | Replay both directions at slow and full speed. |
+| 3.4b | Keep bridge abutments supported, boat hulls inside water and station ramps/crossings open. | Existing terrain sweep plus route/collision checks at both bridge ends and crossings. | Inspect the approach and departure frames for every changed case. |
+| 3.5a | Rank repeated layouts and uninterrupted view blockages over seeds; inspect Komorebi 413.35–415.67 s and Cyberpunk seed 31 near 2382.452 s. | Repeat counts, longest blockage, map, mask and subject coverage report with exact replay links. | Record whether each occlusion is intentional and whether the subject recovers. |
+| 3.5b | Apply only changes justified by 3.5a and preserve one unchanged control scene. | Before/after manifests replay exactly; control pixels and anchors remain unchanged. | Explicit decision for the changed interval and control. |
 
-**Finish** when every sampled entrance is connected, required footprints
-are supported, and changed scenic intervals have an explicit before/after
-decision. Report longest gaps and repeat counts by region. Review examples
-of both extremes before setting a numerical repetition limit.
+**Finish:** all sampled entrances connect, all required footprints pass support
+and clearance checks, and each modified interval has a before/after decision.
+Do not invent a repetition threshold before the report includes both the
+worst and best cases.
 
 ## P4 · Textures and atmosphere
 
-Use the same pose, weather and light for each before/after pair. Change one
-material family at a time. Review both stills and moving clips at 320×180
-and 480×270. Keep 960×540 as a separate performance stress case.
+Use exact pose, seed, weather and light for each pair. Change one family at a
+time. Keep 320×180 and 480×270 image and motion evidence; use 960×540 only as
+a separate stress case. Every material test also checks deterministic replay
+after a cold seek and cache eviction.
 
 | Order | Implementation | Check in motion |
 | --- | --- | --- |
@@ -70,6 +66,29 @@ and 480×270. Keep 960×540 as a separate performance stress case.
 | 4.3 Contact and light | Attach shadows to feet, posts, benches and eaves. Use the P0 anchors for lamp pools. Reserve contrast for the sign and edge | Check noon, dusk, night and fog. Inspect overlapping lamps and daylight reflections |
 | 4.4 Water and rain | Separate water ripples, reflections and wakes. Add wet paving, eave runoff and sheltered dry patches | Track the ferry, canal gap and Market lettering in clear weather and rain. Check that reflections end at material boundaries |
 | 4.5 Distance and time | Tune haze by depth, preserve ridge separation, then grade dawn, sunset and nighttime palettes | Watch continuous transitions and compare Alpine 24 at 1830.996 s with a daylight lake. Check that highlights retain shape |
+
+Split completion into these verifiable checks:
+
+- [x] **4.1a Ground anchors:** a world-coordinate texture sample is identical
+  when reached from adjacent chunks, reverse travel or a cold seek.
+- [ ] **4.1b Ground scale:** soil, grass, gravel and ballast each have a
+  documented physical scale; detail fades before it aliases at either size.
+- [x] **4.2a Object identity:** roofs, boards, masonry, bark and foliage use
+  stable object keys and vary across neighboring objects and seeds.
+- [x] **4.2b Object replay:** the same roof edges and distant tree silhouettes
+  survive cache eviction and revisits without flicker or pattern changes.
+- [ ] **4.3a Contact:** feet, posts, benches, eaves and station lamps have
+  grounded shadow/contact masks; overlapping light pools remain bounded.
+- [ ] **4.3b Contrast:** signs and platform edges pass contrast checks in
+  noon, dusk, night and fog fixtures without washing out nearby materials.
+- [x] **4.4a Water:** water texture, reflection, ferry wake, canal gap, wet
+  paving and runoff remain inside their owning surface masks.
+- [x] **4.4b Weather:** compare clear/rain/sleet/snow with sheltered dry
+  patches, wetness and accumulation transitions replaying after seek.
+- [ ] **4.5a Depth:** haze changes monotonically by depth while ridges and
+  silhouettes remain separated in all four regions.
+- [ ] **4.5b Time:** dawn, sunset and night grading are continuous; highlights
+  retain shape and the Alpine night/day control pair remains distinguishable.
 
 **Finish** with paired clips and stills for every region. Record visible
 shimmer, readability and subject continuity using [G3–G5](GRAPHICS.md).
@@ -80,20 +99,21 @@ changes to color and texture separately from world geometry changes.
 
 ### Measurement protocol
 
-- [ ] Record revision, hardware, host, resolution, refresh rate, worker count
-  and power mode. Use release builds and identical seeds, times and weather.
-  Cover open track, dense settlement, approach, mid-dwell, departure, rain,
-  tunnel transition and paused playback. Include the busiest major station.
-- [ ] Measure cold startup separately. Warm up each case, alternate baseline
-  and candidate at least three times and report median run results plus
-  worst observed pauses. Collect p50, p95 and worst frame by stage, CPU
-  time per rendered frame, resident memory and cache occupancy.
-- [ ] Separate simulation, world queries, projection, sprite drawing, post
-  effects, encoding and output. Compare headless generation with terminal
-  writes and browser presentation. Count skipped and duplicated frames.
-- [ ] Compare the default two native workers with an explicit override at
-  the same playback rate. Keep uncapped throughput as a separate diagnostic.
-  The [earlier measurements](REVIEW.md) exclude terminal display cost.
+- [ ] **5.1 Reproducible matrix:** record revision, hardware, OS/host, size,
+  refresh, worker count and power mode. Run release builds with identical
+  seed/time/weather for open track, dense settlement, approach, dwell,
+  departure, rain, tunnel, pause and the busiest stop.
+- [ ] **5.2 Cold/warm statistics:** report cold startup separately; warm each
+  case, alternate baseline/candidate three times, and report median plus
+  worst pause. Capture stage p50/p95/max, CPU/frame, RSS and cache occupancy.
+- [ ] **5.3 Stage attribution:** time simulation, world queries, projection,
+  sprites, post, encoding and output independently. Compare headless,
+  terminal and browser; count missed and duplicate presentations.
+- [ ] **5.4 Worker comparison:** compare default two workers and explicit
+  overrides at a fixed playback rate; record uncapped throughput separately.
+- [ ] **5.5 Evidence:** save raw samples, machine metadata, command lines and
+  summary in `target/plan-review/performance/`; no performance target is
+  considered passed without a named host and measured result.
 
 ### Optimization order
 
@@ -110,6 +130,33 @@ changes to color and texture separately from world geometry changes.
    and browser canvas cost independently.
 5. Check idle behavior. Pause, hide, resize, resume and switch views.
    Avoid redrawing unchanged frames while keeping input responsive.
+
+- [ ] **5.6 Buffer reuse:** profile allocations and repeated station layout
+  work; retain a before/after allocation or CPU measurement.
+- [ ] **5.7 Visibility:** cull only outside the active aperture or behind
+  proven opaque masks. Pixel-compare transparent windows, rain, trains and
+  Director blends against uncullled output.
+- [ ] **5.8 Cache:** add only measured wins. Bound cache memory and compare
+  cold/warm output after resize, time, weather, region and seed changes.
+- [ ] **5.9 Detail/output:** simplify only measured subpixel work; separately
+  measure terminal transfer bytes and browser canvas time.
+- [ ] **5.10 Idle:** pause/hide/resize/resume/view-switch checks show low idle
+  CPU and immediate input response with no stale frame.
+
+Run the headless stage profile with a fresh output directory:
+
+```sh
+python3 scripts/profile.py --output target/plan-review/performance-YYYYMMDD
+# Recheck one outlier with three cold and three warm runs:
+python3 scripts/profile.py --case alpine-route --output target/plan-review/alpine-profile-YYYYMMDD
+```
+
+It records three cold and three warm samples each for open track, a dense
+station, rain, an Alpine route and a Director blend. Its current timers separate
+world load, scene sampling and full draw. They do not split projection from
+sprite/post work and do not measure terminal or browser presentation; keep
+those sub-items open until the native and browser hosts expose matching stage
+timers.
 
 ### Proposed acceptance targets
 
@@ -140,10 +187,47 @@ family per review so a changed route can be traced to its cause.
 | 6.5 | Seasonal variants | Vary foliage, snow cover and light without moving permanent landmarks | Compare the same route across seasons, reopen a saved moment and verify the recorded season |
 | 6.6 | Rare landmarks and long transitions | Use stable regional placement, spacing and visibility constraints | Report occurrence counts, repeated silhouettes and longest quiet interval across the sweep |
 
+For every family add a generation identity, explicit placement/reservation
+rule, forced fixture and nearby negative control. Add a natural-seed sweep,
+save/restore coverage if the feature affects persisted state, and a compact
+report with occurrence, clearance, replay and visual capture paths.
+
+- [ ] **6.1a Hierarchy data:** classify stops by local settlement density,
+  transfer links and service count; avoid isolated major hubs.
+- [x] **6.1b Hierarchy visuals:** make halt/village/town/major silhouettes
+  distinguishable and stable across consecutive legs.
+- [ ] **6.2a Freight siting:** reserve siding, yard access, warehouses and
+  loading clearance together; passenger platform remains clear.
+- [ ] **6.2b Freight motion:** passing train clears platforms/crossings in
+  both directions with deterministic replay.
+- [ ] **6.3a Port siting:** docks meet navigable water and connect inland;
+  piles, bank supports and boats share the same water geometry.
+- [ ] **6.3b Port travel:** compare train and boat views; reject obstructed
+  sailing paths and unsupported piers.
+- [x] **6.4a Mountain route:** choose viaduct/tunnel from terrain/span needs;
+  portals, decks, abutments and valley grades meet P2 continuity bounds.
+- [x] **6.4b Mountain replay:** cab and side views pass at both ends, after
+  seek, eviction and save/restore.
+- [ ] **6.5a Seasons:** seasonal foliage/snow/light do not move permanent
+  landmarks or alter collision/path geometry.
+- [ ] **6.5b Season persistence:** same saved moment restores season and
+  image; adjacent-season transitions do not pop.
+- [x] **6.6a Landmark spacing:** stable regional placement avoids repeated
+  silhouettes and protected-view conflicts across natural seeds.
+- [ ] **6.6b Long transitions:** report forced and natural occurrence counts,
+  longest quiet interval, nearby negative control and replay links.
+
 **Finish** each family with a forced example, a naturally occurring seed,
 a nearby negative control and a compatibility decision. Record changes to
 generation, save data or shared links under [W4](WORLD.md#w4-release-and-compatibility).
 Keep the existing four regions as the first proving ground.
+
+Use the 100-seed-per-region sweep as the common natural-seed baseline:
+
+```sh
+python3 scripts/world_review.py sweep --count 100 --output target/plan-review/journey-sweep
+python3 scripts/world_review.py replay-sweep target/plan-review/journey-sweep/ranking.json --world cyberpunk --seed 31 --output target/plan-review/journey-cyberpunk-31
+```
 
 ## Final review
 

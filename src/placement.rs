@@ -32,12 +32,10 @@ pub fn resolve_spacing(candidates: &[Candidate]) -> Vec<(Group, u64)> {
 
     let mut accepted = Vec::with_capacity(ordered.len());
     for (index, candidate) in ordered.iter().copied().enumerate() {
-        let start = ordered.partition_point(|other| {
-            other.point.x < candidate.point.x - MAX_CLEARANCE
-        });
-        let end = ordered.partition_point(|other| {
-            other.point.x <= candidate.point.x + MAX_CLEARANCE
-        });
+        let start =
+            ordered.partition_point(|other| other.point.x < candidate.point.x - MAX_CLEARANCE);
+        let end =
+            ordered.partition_point(|other| other.point.x <= candidate.point.x + MAX_CLEARANCE);
         let outranked = ordered[start..end]
             .iter()
             .enumerate()
@@ -102,8 +100,17 @@ mod tests {
             clearance: 2.0,
             priority: 1,
         };
-        let right = Candidate { point: Point { x: 768.1, ..left.point }, ..left };
-        assert_eq!(resolve_spacing(&[left, right]), vec![(Group::Vegetation, 77)]);
+        let right = Candidate {
+            point: Point {
+                x: 768.1,
+                ..left.point
+            },
+            ..left
+        };
+        assert_eq!(
+            resolve_spacing(&[left, right]),
+            vec![(Group::Vegetation, 77)]
+        );
     }
 
     #[test]

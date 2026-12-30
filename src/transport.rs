@@ -9,6 +9,8 @@ const RAMP_SECONDS: f64 = 25.0;
 
 #[derive(Clone, Debug)]
 pub struct Station {
+    pub seed: u64,
+    pub region: Region,
     pub number: i64,
     pub name: String,
     pub x: f64,
@@ -59,6 +61,8 @@ pub fn station(seed: u64, region: Region, number: i64) -> Station {
         ),
     };
     Station {
+        seed,
+        region,
         number,
         name,
         arrival: number as f64 * LEG_SECONDS + (unit(key ^ 12) as f64 - 0.5) * 112.0
@@ -80,10 +84,63 @@ pub fn around(seed: u64, region: Region, x: f64) -> [Station; 3] {
 pub struct Journey {
     pub x: f64,
     pub speed: f64,
+    pub acceleration: f64,
+    pub jerk: f64,
     pub current: Station,
     pub next: Station,
     pub dwell_left: f64,
     pub eta: f64,
+}
+
+// Smooth the first and last three seconds of acceleration. Symmetry gives
+// exactly half the cruise distance over a ramp, preserving every timetable
+// boundary and every cruise position, including existing water review pins.
+const BLEND: f64 = 3.;
+
+fn ramp(t: f64, cruise: f64) -> (f64, f64, f64, f64) {
+    let a = cruise / (RAMP_SECONDS - BLEND);
+    if t > RAMP_SECONDS - BLEND {
+        let remaining = RAMP_SECONDS - t;
+        let (x, v, acc, jerk) = ramp(remaining, cruise);
+        return (
+            cruise * (RAMP_SECONDS * 0.5 - remaining) + x,
+            cruise - v,
+            acc,
+            -jerk,
+        );
+    }
+    if t >= BLEND {
+        let dt = t - BLEND;
+        return (
+            a * (0.15 * BLEND * BLEND + 0.5 * dt * (BLEND + dt)),
+            a * (0.5 * BLEND + dt),
+            a,
+            0.,
+        );
+    }
+    let u = t / BLEND;
+    let u2 = u * u;
+    (
+        a * t * t * u2 * (0.25 - u * 0.1),
+        a * t * u2 * (1. - u * 0.5),
+        a * u2 * (3. - 2. * u),
+        a * 6. * u * (1. - u) / BLEND,
+    )
+}
+
+fn ramp_time(distance: f64, cruise: f64) -> f64 {
+    // Monotone even at the zero-speed endpoint where Newton's derivative
+    // vanishes. Only positions on a ramp need inversion.
+    let (mut lo, mut hi) = (0., RAMP_SECONDS);
+    for _ in 0..50 {
+        let mid = (lo + hi) * 0.5;
+        if ramp(mid, cruise).0 < distance {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (lo + hi) * 0.5
 }
 
 pub fn journey(seed: u64, region: Region, elapsed: f64) -> Journey {
@@ -99,21 +156,20 @@ pub fn journey(seed: u64, region: Region, elapsed: f64) -> Journey {
     let duration = next.arrival - depart;
     let t = (elapsed - depart).clamp(0.0, duration);
     let speed = (next.x - current.x) / (duration - RAMP_SECONDS);
-    let ramp = RAMP_SECONDS;
-    let (offset, velocity) = if t < ramp {
-        (speed * t * t / (2.0 * ramp), speed * t / ramp)
-    } else if t > duration - ramp {
-        let remaining = duration - t;
-        (
-            next.x - current.x - speed * remaining * remaining / (2.0 * ramp),
-            speed * remaining / ramp,
-        )
+    let (x, velocity, acceleration, jerk) = if t < RAMP_SECONDS {
+        let (distance, speed, a, j) = ramp(t, speed);
+        (current.x + distance, speed, a, j)
+    } else if t > duration - RAMP_SECONDS {
+        let (distance, speed, a, j) = ramp(duration - t, speed);
+        (next.x - distance, speed, -a, j)
     } else {
-        (speed * (t - ramp / 2.0), speed)
+        (current.x + speed * (t - RAMP_SECONDS / 2.), speed, 0., 0.)
     };
     Journey {
-        x: current.x + offset,
+        x,
         speed: velocity,
+        acceleration,
+        jerk,
         dwell_left: (depart - elapsed).max(0.0),
         eta: next.arrival - elapsed,
         current,
@@ -143,9 +199,9 @@ pub fn leg_time_at(first: &Station, next: &Station, x: f64) -> f64 {
     let speed = (next.x - first.x) / (duration - RAMP_SECONDS);
     let ramp_distance = speed * RAMP_SECONDS * 0.5;
     if offset < ramp_distance {
-        depart + (offset * 2.0 * RAMP_SECONDS / speed).sqrt()
+        depart + ramp_time(offset, speed)
     } else if remaining < ramp_distance {
-        next.arrival - (remaining * 2.0 * RAMP_SECONDS / speed).sqrt()
+        next.arrival - ramp_time(remaining, speed)
     } else {
         depart + offset / speed + RAMP_SECONDS * 0.5
     }
@@ -182,12 +238,59 @@ pub fn station_cues(
     while stop.arrival <= to {
         for (at, cue) in [
             (stop.arrival, StationCue::Release),
-            (stop.arrival + stop.dwell - 1., StationCue::Latch),
+            (
+                stop.arrival + stop.dwell - crate::boarding::LATCH_LEAD,
+                StationCue::Latch,
+            ),
         ] {
             if from < at && at <= to {
                 emit(stop.number, at, cue);
             }
         }
         stop = station(seed, region, stop.number + 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smooth_ramps_are_monotone_invertible_and_meet_the_original_timetable() {
+        for seed in [0, 1984, 1985, u64::MAX] {
+            for n in -4..6 {
+                let first = station(seed, Region::Alpine, n);
+                let next = station(seed, Region::Alpine, n + 1);
+                let depart = first.arrival + first.dwell;
+                let cruise = (next.x - first.x) / (next.arrival - depart - RAMP_SECONDS);
+                let sample = |t| journey(seed, Region::Alpine, t);
+                for at in [depart, next.arrival - RAMP_SECONDS] {
+                    let mut prior = sample(at - 1. / 60.);
+                    for tick in 0..=1501 {
+                        let time = at + f64::from(tick) / 60.;
+                        let now = sample(time);
+                        assert!((first.x..=next.x).contains(&now.x));
+                        assert!((0.0..=cruise + 1e-10).contains(&now.speed));
+                        assert!(now.x >= prior.x && (now.speed - prior.speed).abs() < 0.03);
+                        assert!((now.acceleration - prior.acceleration).abs() < 0.02);
+                        assert!(now.jerk.abs() < 0.8);
+                        if tick % 23 == 0 {
+                            let back = leg_time_at(&first, &next, now.x);
+                            assert!((sample(back).x - now.x).abs() < 1e-8);
+                        }
+                        prior = now;
+                    }
+                }
+                for at in [first.arrival, depart, next.arrival] {
+                    let stopped = sample(at);
+                    assert_eq!(
+                        (stopped.speed, stopped.acceleration, stopped.jerk),
+                        (0., 0., 0.)
+                    );
+                }
+                let midpoint = (depart + next.arrival) / 2.;
+                assert!((sample(midpoint).x - (first.x + next.x) / 2.).abs() < 1e-8);
+            }
+        }
     }
 }

@@ -1,5 +1,5 @@
-use crate::random::{hash, unit};
 use crate::pixels::{mix, rgb, Canvas, Color, HEIGHT, WIDTH};
+use crate::random::{hash, unit};
 
 pub const HORIZON: i32 = 138;
 
@@ -258,9 +258,8 @@ pub fn clouds(c: &mut Canvas, light: Light, seed: u64, seconds: f64) {
 
 pub fn waves(c: &mut Canvas, light: Light, seed: u64, seconds: f64, distance: f64) {
     // Reduce each oscillator by its own period. A shared hourly reset jumps.
-    let phase_at = |frequency: f32| {
-        (seconds * f64::from(frequency)).rem_euclid(std::f64::consts::TAU) as f32
-    };
+    let phase_at =
+        |frequency: f32| (seconds * f64::from(frequency)).rem_euclid(std::f64::consts::TAU) as f32;
     for row in HORIZON..HEIGHT {
         let depth = (row - HORIZON) as f32 / 132.0;
         let water = mix(light.water, light.deep, depth);

@@ -1,28 +1,46 @@
 # Implementation queue
 
-## Now · Reproduce a complete station visit
+## Completed implementation · P0–P2
 
-Follow [iteration 1](PLAN.md#delivery-order) and the [station plan](STATIONS.md).
-Start with Hinode Harbor and Market Station. Use the actual timetable for
-each seed. The commands below capture the existing station event. Extend
-the exporter for the full visit in task 0.1.
+Generation 4 now has a shared station layout, four size variants, regional
+station details, deterministic boarding, aligned train doors and track
+geometry, eased braking, and short/long tunnel fixtures. The 240-case station
+matrix passed; see the [completion record](REVIEW.md#p0-p2-station-and-train-completion--2026-12-30).
+The outstanding work in these priorities is normal-speed human review on
+the reference display, recorded separately from automated verification.
 
 ```sh
-python3 scripts/world_review.py run station --world komorebi --seed 1984 --camera window --stage world
-python3 scripts/world_review.py run station --world komorebi --seed 1984 --camera window --stage motion --passes
-python3 scripts/world_review.py run station --world cyberpunk --seed 1984 --camera window --stage motion --passes
+cargo test --locked --release -- --include-ignored
+python3 tests/review_sequences.py --stations matrix --output target/plan-review/stations-g4-matrix
 ```
 
-- [ ] **0.1** Capture approach through departure and record the first
-  reproducible fault or a pass. Include [P5 baseline timings](JOURNEY.md#p5--performance-and-resources).
-- [ ] **0.2** Share the station layout between scenery, ground support,
-  shadows and lighting. Compare generation 3 anchors before and after.
-- [ ] **0.3** Verify footprints, access and boarding alignment. Fix confirmed
-  conflicts and retain the failing cases.
-- [ ] **0.4** Check camera framing, depth and name readability. Run the
-  [station matrix](STATIONS.md#verification-matrix) and log results.
-- [ ] **P1** Build the four layout sizes, regional artwork and boarding
-  sequence in that order. Continue with [P2–P6](JOURNEY.md).
+- [x] **0.1** Capture exact timetable visits from approach through exit for
+  both seeds in all regions. The matrix checks stop position and speed and
+  samples 31 points across a three-second Window lettering interval.
+- [x] **0.2** Share station layouts across scenery, platform, supports,
+  projection, diagnostics and clearance checks. Generation 4 keeps the
+  established stop anchors and has migration coverage.
+- [x] **0.3** Verify footprints, access, doors, collisions and deterministic
+  actor states across station sizes, regions and update rates.
+- [x] **0.4** Export the full five-camera, two-size, three-lighting matrix;
+  all 240 visits pass with no stop miss, sign drift or motion reversal.
+- [x] **P1** Exercise all four layout sizes in all regions, natural size
+  distribution, regional artwork and timed boarding/closing behavior.
+- [x] **P2** Verify braking continuity, distance-based suspension, shared
+  rail alignment and tunnel transitions in automated release checks.
+
+## Remaining across the three streams
+
+Complete the live route and display review listed below. Keep generation 4
+and the 240-case report as the automated control while working through the
+later P3–P6 items in [JOURNEY.md](JOURNEY.md).
+
+| Priority | Verified so far | Still open |
+| --- | --- | --- |
+| P3 | Station footprints, bridge ends, bank continuity, supported objects and chunk replay have automated coverage. A 400-route sweep passed; Cyberpunk seed 31 has one 9-second sampled Window obstruction with a two-camera replay. | Entrance-to-service reachability report, density/quiet-interval ranking and explicit before/after decisions for every scenic extreme. |
+| P4 | World-anchored texture replay, regional object variation, water clipping, wake continuity, wetness/snow transitions, station light pools and fixed station anchors have automated checks. | The complete paired-motion review for all material families, regions, sizes and weather/light cases. |
+| P5 | Added cold/warm release profiles for load, scene sampling and full draw across five scenes. | Projection/sprite/post attribution, output-path timings, 960×540 target-host measurements, live cadence and 60-minute memory trace. |
+| P6 | Station size hierarchy, bridge/tunnel route geometry, weather-driven snow variants and stable regional landmarks have automated coverage. | Freight yards and connected port infrastructure need implementation; season persistence and rare-landmark sweep need dedicated acceptance reports. |
 
 ## Explain two openings
 
@@ -38,7 +56,7 @@ with a daytime lake before judging the night reflection.
 
 Run from the repository root. The [runner](scripts/world_review.py) builds
 its release example and prints a fresh directory per command. Defaults are
-generation 3, 09:00, clear, Window, 320×180 and 30 Hz for these cases.
+generation 4, 09:00, clear, Window, 320×180 and 30 Hz for these cases.
 
 ```sh
 python3 scripts/world_review.py run bay --stage world

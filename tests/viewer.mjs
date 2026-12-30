@@ -199,7 +199,7 @@ tick(30017);
 assert.equal(controls.camera.value, 2);
 const cycling = pixels;
 const bytes = Buffer.from(JSON.stringify({
-  schema: 1, generation: 3, inputs: [],
+  schema: 1, generation: 4, inputs: [],
   initial: {seed: 0, region: "cyberpunk", landscape: "shore", mode: "cycle",
     minutes: 1050, weather: "auto", camera: "driver", elapsed: 30.017, still: false}
 }).replace('"seed":0', '"seed":18446744073709551615'));

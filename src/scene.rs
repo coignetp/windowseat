@@ -10,6 +10,7 @@ use crate::simulation::Ride;
 use crate::sky::Light;
 use crate::transport::{self, Station};
 use crate::weather::{self, Conditions};
+use crate::world::station::{Role, StationLayout, LEAD};
 use crate::world::{
     noise, smooth, station_layout, CatenaryPole, Feature, FeatureKind, Landmark, LandmarkKind,
     SceneryKind, World,
@@ -21,12 +22,41 @@ pub struct District {
     pub region: Region,
     pub map: Geography,
     pub stops: Vec<f64>,
+    pub layouts: Vec<StationLayout>,
+    pub railway: crate::world::railway::Railway,
     pub lamps: Vec<Point>,
     pub shelters: Vec<Point>,
     pub landmarks: [Landmark; 6],
 }
 
 impl District {
+    pub fn new(world: &World, x: f64, stations: &[Station]) -> Self {
+        let layouts: Vec<_> = stations.iter().map(station_layout).collect();
+        Self {
+            region: world.region,
+            map: world.geography(),
+            stops: stations.iter().map(|s| s.x).collect(),
+            lamps: layouts.iter().flat_map(|site| site.lamps).collect(),
+            shelters: layouts.iter().map(|site| site.shelter).collect(),
+            layouts,
+            railway: world.railway(x),
+            landmarks: world.landmarks(x),
+        }
+    }
+
+    pub fn site(&self, x: f64) -> Option<&StationLayout> {
+        self.layouts
+            .iter()
+            .find(|site| (x - site.stop.x).abs() <= 110. + LEAD)
+    }
+
+    fn reserved(&self, p: Point, radius: f64) -> bool {
+        !self.stops.is_empty()
+            && p.z < 90.
+            && (self.railway.reserves(p, radius)
+                || self.layouts.iter().any(|site| site.reserves(p, radius)))
+    }
+
     pub fn station_distance(&self, x: f64) -> f64 {
         self.stops
             .iter()
@@ -57,10 +87,14 @@ impl District {
     }
 
     pub fn sheltered(&self, point: Point) -> bool {
-        (7.0..=15.0).contains(&point.z)
-            && self.shelters.iter().any(|shelter| {
-                (point.x - shelter.x).abs() < 24.0 && (point.z - shelter.z).abs() < 4.0
+        self.site(point.x).is_some_and(|site| {
+            site.fixtures.iter().any(|fixture| {
+                matches!(
+                    fixture.role,
+                    Role::Shelter | Role::Office | Role::Concourse | Role::Canopy
+                ) && fixture.base.contains(point, 1.8)
             })
+        })
     }
 
     fn verge_site(&self, point: Point) -> bool {
@@ -72,7 +106,7 @@ impl District {
             && (z - section.inland).abs() >= 5.0
             && (z - section.path).abs() >= 2.0
             && (x - self.map.nearby_junction(x)).abs() >= 5.0
-            && !((2.0..15.0).contains(&z) && self.station_distance(x) < 69.0)
+            && !self.reserved(point, 1.)
     }
 
     // Sample the footprint in world space so the same site is accepted from every view.
@@ -117,11 +151,12 @@ impl District {
         } else {
             smooth((point.z.abs() - 18.0) / 42.0)
         };
-        let station_clearance = if (2.8..=14.0).contains(&point.z) {
-            smooth((self.station_distance(point.x) - 66.0) / 22.0)
+        let site = if (2.8..=55.).contains(&point.z) {
+            self.site(point.x)
         } else {
-            1.0
+            None
         };
+        let station_clearance = site.map_or(1., |site| site.bank_factor(point));
         let foreground = inland_edge * shoreline_edge * track_clearance * station_clearance;
         if foreground > 0.0 {
             let massif = noise(
@@ -142,15 +177,16 @@ impl District {
             // this at the terrain point, never at the camera, so reversing or
             // switching views cannot move foundations, roads or tree roots.
             let opening = if matches!(self.region, Region::Komorebi | Region::Alpine) {
-                self.landmarks.iter()
+                self.landmarks
+                    .iter()
                     .filter(|spot| matches!(spot.kind, LandmarkKind::Lake | LandmarkKind::Bridge))
                     .map(|spot| 1.0 - smooth(((point.x - spot.x).abs() - 115.0) / 370.0))
                     .fold(0.0, f64::max)
             } else {
                 0.0
             };
-            let volume = (base + (massif - 0.5) * broad_range + (spur - 0.5) * 4.0)
-                * (1.0 - opening * 0.36);
+            let volume =
+                (base + (massif - 0.5) * broad_range + (spur - 0.5) * 4.0) * (1.0 - opening * 0.36);
             elevation.meters += foreground * volume;
             elevation.rock = elevation
                 .rock
@@ -163,12 +199,8 @@ impl District {
                 elevation.rock = 0.0;
             }
         }
-        if (3.15..=13.5).contains(&point.z) {
-            let station = self.station_distance(point.x);
-            if station < 66.0 && self.junction_distance(point.x, station) > 3.7 {
-                let ramp = ((66.0 - station) / 2.0).clamp(0.0, 1.0);
-                elevation.meters += 0.47 * ramp;
-            }
+        if let Some(platform) = site.and_then(|site| site.platform(point)) {
+            elevation.meters += platform.rise(point.x);
         }
         elevation
     }
@@ -179,10 +211,12 @@ pub enum Object {
     Feature(Feature, Option<PedestrianPose>),
     Attachment(animation::Attachment),
     Station(usize),
+    StationDetail(usize, Role, u64),
     Shelter(usize),
     Planter(u64),
     BicycleRack(u64),
     Lamp,
+    Signal(bool),
     GroundCover(u64),
     Verge(u64, animation::PlantPose),
     Buoy(bool),
@@ -216,6 +250,8 @@ pub struct Observer {
 pub struct Scene {
     pub seed: u64,
     pub seconds: f64,
+    pub train_time: f64,
+    pub clock: f32,
     pub mode: crate::presets::Mode,
     pub pose: Pose,
     pub weather: Conditions,
@@ -225,6 +261,7 @@ pub struct Scene {
     pub objects: Vec<Placed>,
     pub origin: f64,
     pub passing_train: Option<f64>,
+    pub visit: Option<crate::boarding::Visit>,
     pub catenary_poles: Vec<CatenaryPole>,
     pub director: (Camera, Option<(Camera, f32)>),
 }
@@ -258,14 +295,7 @@ impl Scene {
         let yielding = &ride.yielding;
         let map = world.geography();
         let stations = world.stations(pose.point.x);
-        let district = District {
-            region: world.region,
-            map,
-            stops: stations.iter().map(|s| s.x).collect(),
-            lamps: stations.iter().flat_map(|station| station_layout(station).lamps).collect(),
-            shelters: stations.iter().map(|station| station_layout(station).shelter).collect(),
-            landmarks: world.landmarks(pose.point.x),
-        };
+        let district = District::new(world, pose.point.x, &stations);
         let catenary_poles = world.catenary_poles(pose.point.x);
         let mut director_ride = ride.clone();
         director_ride.camera = Camera::Director;
@@ -304,6 +334,9 @@ impl Scene {
             })
         {
             let point = actor_position(map, feature, seconds, yielding);
+            if district.reserved(point, feature.clearance()) {
+                continue;
+            }
             let footprint = match feature.kind {
                 FeatureKind::House => Some((2.5, 0.5)),
                 FeatureKind::Tower => Some((4.0, 0.8)),
@@ -319,56 +352,57 @@ impl Scene {
             place(point, Object::Feature(*feature, gait));
         }
 
-        // A small deterministic group gives each stop an arrival and boarding
-        // beat. Positions are sampled from journey time, so seeking and pause
-        // produce the same platform state as uninterrupted playback.
-        if ride.mode == crate::presets::Mode::Train {
-            for station in &stations {
-                let departure = station.arrival + station.dwell;
-                if seconds < station.arrival - 25.0 || seconds >= departure {
-                    continue;
-                }
-                for passenger in 0..4_u64 {
-                    let key = crate::random::hash(
-                        world.seed ^ station.number as u64 ^ passenger.wrapping_mul(0x9e37),
-                    );
-                    let offset = (passenger as f64 - 1.5) * 7.0;
-                    let mut z = 8.6 + f64::from(crate::random::unit(key ^ 8)) * 1.4;
-                    if passenger < 2 && seconds >= station.arrival {
-                        let progress = ((seconds - station.arrival) / 4.0).clamp(0.0, 1.0);
-                        z -= progress * 4.2;
-                    } else if passenger >= 2 && seconds > departure - 7.0 {
-                        let progress = ((seconds - (departure - 7.0)) / 6.2).clamp(0.0, 1.0);
-                        z -= progress * 4.8;
+        let visit = stations
+            .iter()
+            .zip(&district.layouts)
+            .find(|(stop, _)| (stop.x - pose.point.x).abs() <= 1500.)
+            .map(|(stop, site)| {
+                let (x, speed) = if ride.mode == crate::presets::Mode::Train {
+                    (pose.point.x, pose.speed)
+                } else {
+                    let train = ride.train();
+                    (train.x, train.speed)
+                };
+                crate::boarding::Visit::sample(site, stop, ride.train_time(), x, speed)
+            });
+        if let Some(visit) = &visit {
+            for passenger in &visit.passengers {
+                let point = passenger.point;
+                let key = passenger.id;
+                let gait = if passenger.walking {
+                    animation::pedestrian(&animation_at(key, point))
+                } else {
+                    PedestrianPose {
+                        stride: 0.,
+                        lift: 0.,
                     }
-                    if passenger >= 2 && seconds >= departure - 0.8 {
-                        continue;
-                    }
-                    let point = Point { x: station.x + offset, z };
-                    let context = animation_at(key, point);
-                    place(
-                        point,
-                        Object::Feature(
-                            Feature { x: point.x, z: point.z, key, kind: FeatureKind::Person },
-                            Some(animation::pedestrian(&context)),
-                        ),
-                    );
-                }
+                };
+                place(
+                    point,
+                    Object::Feature(
+                        Feature {
+                            x: point.x,
+                            z: point.z,
+                            key,
+                            kind: FeatureKind::Person,
+                        },
+                        Some(gait),
+                    ),
+                );
             }
         }
 
-        for feature in world.vegetation_patches(
-            pose.point.x,
-            &district.landmarks,
-            &stations,
-        ) {
-            let point = Point { x: feature.x, z: feature.z };
+        for feature in world.vegetation_patches(pose.point.x, &district.landmarks, &stations) {
+            let point = Point {
+                x: feature.x,
+                z: feature.z,
+            };
             let supported = match feature.kind {
                 FeatureKind::Tree => district.land_support(point, 1.8, 1.5),
                 FeatureKind::Grass => district.land_support(point, 0.45, 0.7),
                 _ => false,
             };
-            if supported {
+            if supported && !district.reserved(point, feature.clearance()) {
                 place(point, Object::Feature(feature, None));
             }
         }
@@ -379,6 +413,19 @@ impl Scene {
             }
         });
 
+        for (site, stop) in district.layouts.iter().zip(&stations) {
+            for (x, clear) in [
+                (site.platforms[0].start - 38., true),
+                (
+                    site.platforms[0].end + 18.,
+                    ride.train_time() >= stop.arrival + stop.dwell - 1.,
+                ),
+            ] {
+                if (x - pose.point.x).abs() < 1300. {
+                    place(district.railway.point(x, -3.4), Object::Signal(clear));
+                }
+            }
+        }
         let mut passing_train = None;
         for bridge in district.landmarks.iter().filter(|spot| {
             spot.kind == LandmarkKind::Bridge
@@ -388,35 +435,30 @@ impl Scene {
             passing_train = Some(bridge.x - (ride.train_time() - at) * 28.0);
         }
 
-        for scenery in world.scenery(pose.point) {
+        for scenery in world.scenery_with_layouts(pose.point, &district.layouts) {
             let object = match scenery.kind {
                 SceneryKind::Station(number) => stations
                     .iter()
                     .position(|station| station.number == number)
-                    .map(|index| {
-                        let station = &stations[index];
-                        let anchor = Point { x: station.x, z: 0.0 };
-                        let context = animation_at(station.number as u64, anchor);
-                        for (point, attachment) in animation::station_attachments(&context) {
-                            place(point, Object::Attachment(attachment));
-                        }
-                        Object::Station(index)
-                    }),
+                    .map(Object::Station),
+                SceneryKind::StationDetail(n, Role::Flag, _) => {
+                    let context = animation_at(n as u64, scenery.point);
+                    Some(Object::Attachment(animation::Attachment::Flag(
+                        animation::station_flag(&context),
+                    )))
+                }
+                SceneryKind::StationDetail(number, role, key) => stations
+                    .iter()
+                    .position(|station| station.number == number)
+                    .map(|index| Object::StationDetail(index, role, key)),
                 SceneryKind::Shelter(design) => Some(Object::Shelter(design)),
-                SceneryKind::Planter(id) => (district.station_distance(scenery.point.x) < 68.0
-                    && scenery.point.z > 5.0
-                    && district.junction_distance(
-                        scenery.point.x,
-                        district.station_distance(scenery.point.x),
-                    ) > 5.0)
-                    .then_some(Object::Planter(id)),
-                SceneryKind::BicycleRack(id) => (district.station_distance(scenery.point.x) < 68.0
-                    && scenery.point.z > 5.0
-                    && district.junction_distance(
-                        scenery.point.x,
-                        district.station_distance(scenery.point.x),
-                    ) > 5.0)
-                    .then_some(Object::BicycleRack(id)),
+                SceneryKind::Planter(id) => Some(Object::Planter(id)),
+                SceneryKind::BicycleRack(id) => Some(Object::BicycleRack(id)),
+                SceneryKind::Lamp
+                    if scenery.point.z > 15. && district.reserved(scenery.point, 0.4) =>
+                {
+                    None
+                }
                 SceneryKind::Lamp => Some(Object::Lamp),
                 SceneryKind::Verge(id) => (district.verge_site(scenery.point)
                     && district.land_support(scenery.point, 0.5, 0.4))
@@ -428,9 +470,7 @@ impl Scene {
                     ),
                 )),
                 SceneryKind::Buoy(red) => Some(Object::Buoy(red)),
-                SceneryKind::BridgePost { next, top } => {
-                    Some(Object::BridgePost { next, top })
-                }
+                SceneryKind::BridgePost { next, top } => Some(Object::BridgePost { next, top }),
                 SceneryKind::WaterBridge {
                     bridge_x,
                     next,
@@ -497,19 +537,13 @@ impl Scene {
         let candidates: Vec<_> = objects
             .iter()
             .filter_map(|placed| match placed.object {
-                Object::Verge(id, _) | Object::Planter(id) | Object::BicycleRack(id) => {
-                    Some(PlacementCandidate {
-                        id,
-                        point: placed.point,
-                        group: PlacementGroup::Verge,
-                        clearance: if matches!(placed.object, Object::Verge(..)) {
-                            3.6
-                        } else {
-                            6.0
-                        },
-                        priority: 0,
-                    })
-                }
+                Object::Verge(id, _) => Some(PlacementCandidate {
+                    id,
+                    point: placed.point,
+                    group: PlacementGroup::Verge,
+                    clearance: 3.6,
+                    priority: 0,
+                }),
                 _ => None,
             })
             .collect();
@@ -517,14 +551,14 @@ impl Scene {
             .into_iter()
             .collect();
         objects.retain(|placed| match placed.object {
-            Object::Verge(id, _) | Object::Planter(id) | Object::BicycleRack(id) => {
-                accepted.contains(&(PlacementGroup::Verge, id))
-            }
+            Object::Verge(id, _) => accepted.contains(&(PlacementGroup::Verge, id)),
             _ => true,
         });
         Self {
             seed: world.seed,
             seconds,
+            train_time: ride.train_time(),
+            clock: ride.clock(),
             mode: ride.mode,
             pose,
             weather,
@@ -534,6 +568,7 @@ impl Scene {
             objects,
             origin,
             passing_train,
+            visit,
             catenary_poles,
             director,
         }
@@ -554,6 +589,8 @@ mod tests {
             region: world.region,
             map,
             stops: vec![0.0; 3],
+            layouts: Vec::new(),
+            railway: Default::default(),
             lamps: Vec::new(),
             shelters: Vec::new(),
             landmarks: world.landmarks(x),
@@ -573,6 +610,8 @@ mod tests {
                 region,
                 map,
                 stops: vec![0.0; 3],
+                layouts: Vec::new(),
+                railway: Default::default(),
                 lamps: Vec::new(),
                 shelters: Vec::new(),
                 landmarks: world.landmarks(x),
@@ -752,25 +791,43 @@ mod tests {
 
     #[test]
     fn station_anchors_are_consistent_across_regions_and_reference_seeds() {
-        for region in [Region::Komorebi, Region::Alpine, Region::Nordlys, Region::Cyberpunk] {
+        for region in [
+            Region::Komorebi,
+            Region::Alpine,
+            Region::Nordlys,
+            Region::Cyberpunk,
+        ] {
             for seed in [1984, 1985] {
                 let mut world = World::new(seed, region);
-                let ride = Ride { seed, region, elapsed: 560.0, ..Ride::default() };
+                let ride = Ride {
+                    seed,
+                    region,
+                    elapsed: 560.0,
+                    ..Ride::default()
+                };
                 let scene = Scene::sample(&mut world, &ride);
                 for (index, station) in scene.stations.iter().enumerate() {
                     let layout = station_layout(station);
-                    assert!(scene.objects.iter().any(|placed| {
-                        matches!(placed.object, Object::Station(found) if found == index)
-                            && placed.point == layout.sign
-                    }), "{region} seed {seed} station {} sign", station.number);
+                    assert!(
+                        scene.objects.iter().any(|placed| {
+                            matches!(placed.object, Object::Station(found) if found == index)
+                                && placed.point == layout.sign
+                        }),
+                        "{region} seed {seed} station {} sign",
+                        station.number
+                    );
                     assert!(scene.objects.iter().any(|placed| {
                         matches!(placed.object, Object::Shelter(found) if found == layout.design)
                             && placed.point == layout.shelter
                     }), "{region} seed {seed} station {} shelter", station.number);
                     for lamp in layout.lamps {
-                        assert!(scene.objects.iter().any(|placed| {
-                            matches!(placed.object, Object::Lamp) && placed.point == lamp
-                        }), "{region} seed {seed} station {} lamp", station.number);
+                        assert!(
+                            scene.objects.iter().any(|placed| {
+                                matches!(placed.object, Object::Lamp) && placed.point == lamp
+                            }),
+                            "{region} seed {seed} station {} lamp",
+                            station.number
+                        );
                     }
                 }
             }
@@ -783,20 +840,40 @@ mod tests {
         let region = Region::Komorebi;
         let stop = transport::station(seed, region, 1);
         let mut world = World::new(seed, region);
-        let ride = Ride { seed, region, elapsed: stop.arrival + 2.0, ..Ride::default() };
+        let ride = Ride {
+            seed,
+            region,
+            elapsed: stop.arrival + 2.0,
+            ..Ride::default()
+        };
         let first = Scene::sample(&mut world, &ride);
         let second = Scene::sample(&mut world, &ride);
         let passengers = |scene: &Scene| {
-            scene.objects.iter().filter(|placed| {
-                matches!(placed.object, Object::Feature(Feature { kind: FeatureKind::Person, .. }, Some(_)))
-                    && (placed.point.x - stop.x).abs() < 24.0
-                    && placed.point.z < 12.0
-            }).count()
+            scene
+                .objects
+                .iter()
+                .filter(|placed| {
+                    matches!(
+                        placed.object,
+                        Object::Feature(
+                            Feature {
+                                kind: FeatureKind::Person,
+                                ..
+                            },
+                            Some(_)
+                        )
+                    ) && (placed.point.x - stop.x).abs() < 24.0
+                        && placed.point.z < 12.0
+                })
+                .count()
         };
         assert!(passengers(&first) >= 4);
         assert_eq!(passengers(&first), passengers(&second));
 
-        let departed = Ride { elapsed: stop.arrival + stop.dwell, ..ride };
+        let departed = Ride {
+            elapsed: stop.arrival + stop.dwell,
+            ..ride
+        };
         let after = Scene::sample(&mut world, &departed);
         assert_eq!(passengers(&after), 0);
     }

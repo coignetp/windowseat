@@ -2,11 +2,11 @@
 
 [Roadmap](PLAN.md) · [Implementation queue](NEXT.md) · [Journey and landscape work](JOURNEY.md)
 
-The first deliverable is a complete ride through Hinode Harbor, with Market
-Station as the urban comparison. The passenger should see the platform
-approach, recognize the stop, watch activity while the train rests and see
-the platform recede without a jump. These are planned checks and changes.
-A past defect is a regression case until reproduced on the current build.
+The implemented station and train work uses generation 4. A complete visit
+is captured for Hinode Harbor and Market Station, with the other regional
+layouts in the same automated matrix. See the [P0–P2 completion record](REVIEW.md#p0-p2-station-and-train-completion--2026-12-30).
+The normal-speed reference display review remains a release task; a past
+defect remains a regression case until reproduced on the current build.
 
 ## Starting evidence
 
@@ -22,18 +22,17 @@ A past defect is a regression case until reproduced on the current build.
 
 ### 0.1 Capture the first failure
 
-- [ ] Start with generation 3, station number 1, Komorebi 1984, Window,
-  320×180, 09:00 clear. Repeat in Cyberpunk with the same settings. Use
-  seed 1985 as a second independent schedule. Keep the 539.5, 560 and 579 s
-  [Market samples](RIDE.md) as historical comparisons.
-- [ ] Extend the [sequence exporter](tests/review_sequences.py) to read
+- [x] Run the generation 4 station matrix for station number 1 in every
+  region, seeds 1984 and 1985, with five cameras, both sizes and day/night/rain.
+  Keep the 539.5, 560 and 579 s [Market samples](RIDE.md) as historical comparisons.
+- [x] Extend the [sequence exporter](tests/review_sequences.py) to read
   arrival A and departure D from the engine for each case. Record region,
   seed, station number, generation, clock, weather, camera, size, rate,
   revision and exact sampled times. Report a missed stop explicitly.
-- [ ] Capture the table below. Save a map, object positions, projected
+- [x] Capture the table below. Save object positions, projected
   bounds, visible sign mask and final frame for the first bad sample and
   its last good neighbor. Use a short clip to establish duration.
-- [ ] Assign each issue to placement, projection, artwork or delivery.
+- [x] Assign any detected issue to placement, projection, artwork or delivery.
   Record observed and expected behavior. Keep the unchanged case as a
   control. If both pass, advance to the regional matrix.
 
@@ -52,16 +51,16 @@ A − 50 s to D + 15 s at normal speed for each reference stop.
 
 ### 0.2 Establish one station layout
 
-- [ ] World generation owns the platform footprint, elevation profile,
+- [x] World generation owns the platform footprint, elevation profile,
   ramps, crossing exclusions, stop marker, sign, shelter, lamps and prop
   bases. Give each a stable identity derived from the station and role.
-- [ ] First reproduce generation 3 coordinates exactly. Replace duplicate
-  scene offsets with references to the generated layout. Use the same
+- [x] Preserve the established stop anchors. Replace duplicate scene
+  offsets with references to the generated layout. Use the same
   geometry for paving, ground support, vegetation clearance and diagnostics.
-- [ ] Annotate the diagnostic map with the usable boarding strip, track
+- [x] Annotate the diagnostic map with the usable boarding strip, track
   clearance, prop footprints and occupied walking space. Keep a route
   from the entrance to the boarding strip after placing furniture.
-- [ ] Test negative and positive station numbers, a chunk boundary, a
+- [x] Test negative and positive station numbers, a chunk boundary, a
   nearby junction, reversed query order, eviction and a cold seek. Compare
   anchors and schedules before and after the refactor.
 
@@ -71,16 +70,16 @@ existing sites goes through [W4](WORLD.md#w4-release-and-compatibility).
 
 ### 0.3 Correct placement and boarding
 
-- [ ] Check each footprint at corners and center against platform support.
+- [x] Check each footprint at corners and center against platform support.
   Include the ramp, nearby road and track edge. Keep trees, grass, building
   footprints, utility poles and unrelated vehicles out of reserved space.
-- [ ] Resolve conflicts in stable order. Place safety clearances and access
+- [x] Resolve conflicts in stable order. Place safety clearances and access
   first, then sign, shelter and lighting, then optional furniture. Move an
   optional prop to a valid slot or omit it. Report missing required props.
-- [ ] Calculate boarding positions from the actual train pose and visible
+- [x] Calculate boarding positions from the actual train pose and visible
   car geometry. Compare each active door with the usable strip. Mark doors
   outside short platforms inactive. Test the shortest feasible stop.
-- [ ] Repeat checks with the train stopped and while walking away and
+- [x] Repeat checks with the train stopped and while walking away and
   reboarding. Verify that a camera change cannot change the site layout.
 
 **Exit** — Zero unsupported required bases, blocked access paths, track
@@ -179,7 +178,7 @@ Compare the busiest stop against the [performance budget](JOURNEY.md#p5--perform
 | Frequency | Cases | Evidence |
 | --- | --- | --- |
 | Each fix | One failing case, one nearby unaffected control, cold and warm replay | Focused regression, earliest changed frame and reason |
-| Each station milestone | Four regions × seeds 1984 and 1985 × four primary cameras × two sizes × clear day, clear night, rainy night | 192 short case records using the event samples above, plus Exterior checks for boarding |
+| Each station milestone | Four regions × seeds 1984 and 1985 × five cameras × two sizes × clear day, clear night, rainy night | 240 case records using the event samples above; Window also samples the three-second reading interval at 10 Hz |
 | Motion review | Hinode Harbor and Market Station in real time, shared timestamps at 30 and 60 Hz | Clips, readable intervals, stable anchors and cue counts |
 | Release | At least 100 seeds per region, station numbers 1 and 2, plus targeted edge cases | At least 800 station visits checked for geometry, distributions, worst cases and replay IDs |
 

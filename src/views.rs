@@ -268,13 +268,18 @@ pub fn cab(c: &mut Canvas, light: Light, mode: Mode) {
 
 pub fn train_body(
     c: &mut Canvas,
-    x: i32,
-    y: i32,
-    cars: i32,
-    region: Region,
+    scene: &Scene,
+    view: &crate::projection::View,
     light: Light,
-    key: u64,
+    center: f64,
+    y: i32,
+    player: bool,
 ) {
+    use crate::boarding::{door_x, CAR_CENTERS, HALF_DOOR};
+    let region = scene.district.region;
+    let key = if player { scene.seed } else { scene.seed ^ 341 };
+    let wheel = center / 0.53;
+    let (sin, cos) = wheel.sin_cos();
     let livery = match region {
         Region::Komorebi => rgb(0x859382),
         Region::Alpine => rgb(0x944f60),
@@ -286,11 +291,18 @@ pub fn train_body(
     let body = mix(livery, dark, light.night * 0.58);
     let trim = mix(livery, light.sun, 0.38);
     let glass = mix(rgb(0x47566c), light.glow, light.night * 0.77);
-    for car in 0..cars {
-        let x = x + car * 135;
+    for (car, offset) in CAR_CENTERS.into_iter().enumerate() {
+        let x = view.track_x(center + offset);
         c.rect(x - 67, y - 8, 134, 6, dark);
-        c.ellipse(x - 47, y - 3, 10, 4, dark);
-        c.ellipse(x + 45, y - 3, 10, 4, dark);
+        for axle in [-53, -41, 39, 51] {
+            c.ellipse(x + axle, y - 3, 4, 3, dark);
+            c.ellipse(x + axle, y - 3, 2, 2, roof);
+            c.dot(
+                x + axle + (cos * 2.).round() as i32,
+                y - 3 + (sin * 2.).round() as i32,
+                trim,
+            );
+        }
         c.polygon(
             &[
                 (x - 67, y - 8),
@@ -322,7 +334,7 @@ pub fn train_body(
         c.rect(x - 63, y - 5, 125, 1, roof);
         c.span(x - 66, x + 67, y - 17, trim);
         c.span(x - 66, x + 67, y - 15, roof);
-        for (i, wx) in [-58, -39, -18, 4, 25, 47].into_iter().enumerate() {
+        for (i, wx) in [-63, -27, -8, 11, 48].into_iter().enumerate() {
             c.rect(x + wx, y - 35, 15, 12, dark);
             c.rect(x + wx + 1, y - 34, 13, 10, glass);
             c.span(x + wx + 2, x + wx + 13, y - 25, trim);
@@ -335,10 +347,50 @@ pub fn train_body(
                 mix(glass, trim, 0.42),
             );
         }
-        c.rect(x - 46, y - 43, 2, 34, roof);
-        c.rect(x - 26, y - 43, 2, 34, roof);
-        c.rect(x + 40, y - 43, 2, 34, roof);
-        c.rect(x + 58, y - 43, 2, 34, roof);
+        for i in [2 * car, 2 * car + 1] {
+            let at = view.track_x(door_x(center, i));
+            let half = (view.track_scale() * HALF_DOOR).round() as i32;
+            let visit = scene.visit.as_ref().filter(|_| player);
+            let open = visit.map_or(0., |v| v.doors[i].open);
+            let slide = (open * f64::from(half)).round() as i32;
+            c.rect(at - half - 1, y - 40, 2 * half + 2, 32, dark);
+            if slide > 0 {
+                c.rect(at - half, y - 38, half * 2, 27, mix(glass, light.glow, 0.5));
+                c.rect(at - half, y - 14, half * 2, 4, roof);
+                c.span(at - half, at + half, y - 10, trim);
+                if let Some(visit) = visit {
+                    for passenger in &visit.passengers {
+                        if passenger.door == i && passenger.point.z < 4.65 {
+                            let dy = ((passenger.point.z - 2.85) * 2.).round() as i32;
+                            let gait = crate::animation::PedestrianPose {
+                                stride: (passenger.point.z * 6.).sin(),
+                                lift: 0.,
+                            };
+                            crate::sprites::Sprite::new(at, y - 11 + dy, 0.96).person(
+                                c,
+                                light,
+                                passenger.id,
+                                gait,
+                            );
+                        }
+                    }
+                }
+            }
+            for left in [at - half - slide, at + slide] {
+                c.rect(left, y - 39, half, 30, roof);
+                c.rect(left + 1, y - 38, half - 1, 28, mix(body, trim, 0.18));
+                c.rect(left + 1, y - 34, half - 2, 10, glass);
+                c.rect(left + 1, y - 17, half - 2, 1, trim);
+            }
+            if let Some(v) = visit.filter(|v| v.doors[i].active) {
+                let signal = if v.doors[i].open == 1. {
+                    0x94e5b3
+                } else {
+                    0xf3a04f
+                };
+                c.rect(at - 2, y - 42, 4, 2, rgb(signal));
+            }
+        }
         c.rect(x + 62, y - 31, 3, 3, light.sun);
         c.rect(x - 64, y - 31, 3, 3, rgb(0xa64858));
     }
