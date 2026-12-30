@@ -99,6 +99,11 @@ impl District {
 
     pub fn elevation(&self, point: Point, section: Section) -> Elevation {
         let mut elevation = section.elevation(self.map, point);
+        // Beyond the dock reach, open water and the opposite bank have
+        // neither the foreground lift nor station platforms.
+        if point.z >= section.shore + 18.0 {
+            return elevation;
+        }
         // Lift the foreground as one broad bank. Keep the rail and station
         // platforms anchored, but let roads and paths follow the land instead
         // of cutting long low corridors through it.

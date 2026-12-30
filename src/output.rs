@@ -10,7 +10,7 @@ pub enum Encoding {
 }
 
 pub struct Encoder {
-    compression: Compress,
+    parts: Vec<(Compress, Vec<u8>)>,
     compressed: Vec<u8>,
     encoded: Vec<u8>,
     pub packet: Vec<u8>,
@@ -100,12 +100,56 @@ pub fn resize_nearest(
 impl Encoder {
     pub fn new(encoding: Encoding) -> Self {
         Self {
-            compression: Compress::new(Compression::fast(), true),
+            parts: Vec::new(),
             compressed: Vec::new(),
             encoded: Vec::new(),
             packet: Vec::new(),
             encoding,
         }
+    }
+
+    // A sync flush ends on a byte boundary. Independent raw DEFLATE streams
+    // can then share one zlib wrapper if only the final part sets BFINAL.
+    fn compress_frame(&mut self, raw: &[u8]) -> io::Result<()> {
+        use rayon::prelude::*;
+        let count = (raw.len() / 196_608).clamp(1, rayon::current_num_threads().min(8));
+        self.parts.resize_with(count, || {
+            (Compress::new(Compression::fast(), false), Vec::new())
+        });
+        let size = raw.len().div_ceil(count).max(1);
+        let encode = |(codec, bytes): &mut (Compress, Vec<u8>), input: &[u8], last: bool| {
+            codec.reset();
+            bytes.clear();
+            bytes.reserve(input.len() + input.len() / 100 + 64);
+            let flush = if last {
+                FlushCompress::Finish
+            } else {
+                FlushCompress::Sync
+            };
+            let status = codec.compress_vec(input, bytes, flush)?;
+            if codec.total_in() != input.len() as u64
+                || bytes.len() == bytes.capacity()
+                || status != if last { Status::StreamEnd } else { Status::Ok }
+            {
+                return Err(io::Error::other("Incomplete frame compression"));
+            }
+            Ok(())
+        };
+        self.parts
+            .par_iter_mut()
+            .enumerate()
+            .try_for_each(|(i, part)| {
+                let input = &raw[i * size..((i + 1) * size).min(raw.len())];
+                encode(part, input, i + 1 == count)
+            })?;
+        self.compressed.clear();
+        self.compressed.extend_from_slice(&[0x78, 0x01]);
+        for (_, bytes) in &self.parts {
+            self.compressed.extend_from_slice(bytes);
+        }
+        self.compressed
+            .extend_from_slice(&simd_adler32::adler32(&raw).to_be_bytes());
+        Ok(())
     }
 
     pub fn frame(
@@ -118,15 +162,7 @@ impl Encoder {
     ) -> io::Result<()> {
         self.packet.clear();
         let data = if self.encoding == Encoding::Zlib {
-            self.compression.reset();
-            self.compressed.clear();
-            self.compressed.reserve(raw.len() + raw.len() / 100 + 64);
-            let status =
-                self.compression
-                    .compress_vec(raw, &mut self.compressed, FlushCompress::Finish)?;
-            if status != Status::StreamEnd {
-                return Err(io::Error::other("Incomplete frame compression"));
-            }
+            self.compress_frame(raw)?;
             &self.compressed[..]
         } else {
             raw
@@ -174,4 +210,36 @@ impl Encoder {
 
 pub fn delete(out: &mut impl Write, id: u32) -> io::Result<()> {
     write!(out, "\x1b_Ga=d,d=I,i={id},q=2;\x1b\\")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    #[test]
+    fn frame_stream_round_trips_across_worker_and_size_changes() {
+        let mut encoder = Encoder::new(Encoding::Zlib);
+        let mut state = 1984_u64;
+        let mut raw = vec![0; 960 * 540 * 3];
+        for byte in &mut raw {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            *byte = (state >> 56) as u8;
+        }
+        for workers in [4, 1, 3] {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(workers)
+                .build()
+                .unwrap();
+            for input in [&raw[..], &raw[..320 * 180 * 3], &raw[..raw.len() - 3]] {
+                pool.install(|| encoder.compress_frame(input)).unwrap();
+                let mut decoder = flate2::read::ZlibDecoder::new(&encoder.compressed[..]);
+                let mut result = Vec::new();
+                decoder.read_to_end(&mut result).unwrap();
+                assert_eq!(decoder.total_in(), encoder.compressed.len() as u64);
+                assert!(result == input);
+            }
+            raw.fill(42);
+        }
+    }
 }

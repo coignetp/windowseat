@@ -504,29 +504,20 @@ fn paint_terrain(
     seconds: f64,
 ) {
     c.begin_terrain();
-    #[cfg(target_arch = "wasm32")]
-    let workers = 1;
-    #[cfg(not(target_arch = "wasm32"))]
-    let workers = {
-        static WORKERS: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| {
-            std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
-        });
-        *WORKERS
-    };
-
-    let mut stripes = c.terrain_stripes(workers);
     let paint = |stripe| paint_stripe(stripe, view, district, colors, light, layers, seconds);
-    let first = stripes.pop().unwrap();
-    if stripes.is_empty() {
-        paint(first);
-        return;
+    #[cfg(target_arch = "wasm32")]
+    paint(c.terrain_stripes(1).pop().unwrap());
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        // Independent narrower strips balance shore, open water and hills.
+        let count = match rayon::current_num_threads() {
+            1 => 1,
+            2..=4 => 4,
+            _ => 8,
+        };
+        c.terrain_stripes(count).into_par_iter().for_each(paint);
     }
-    std::thread::scope(|scope| {
-        for stripe in stripes {
-            scope.spawn(move || paint(stripe));
-        }
-        paint(first);
-    });
 }
 
 fn paint_stripe(
@@ -945,7 +936,7 @@ mod tests {
         };
         let mut reference = draw(1);
         let full = reference.terrain_stripes(1).pop().unwrap();
-        for count in 2..=4 {
+        for count in [2, 3, 4, 8] {
             let mut split = draw(count);
             let actual = split.terrain_stripes(1).pop().unwrap();
             for (a, b) in actual.rows.iter().zip(&full.rows) {

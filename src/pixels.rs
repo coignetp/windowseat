@@ -258,6 +258,23 @@ impl Canvas {
         if (w, h) != (width, height) {
             target.fill(18);
         }
+        if (w, h) == (WIDTH as u32, HEIGHT as u32) && (width, height) == (w, h) {
+            target.copy_from_slice(self.pixels.as_flattened());
+            return;
+        }
+        // The default terminal resolution doubles both axes exactly.
+        if (width, height) == (2 * WIDTH as u32, 2 * HEIGHT as u32) {
+            for (row, pair) in self.pixels.chunks_exact(WIDTH as usize)
+                .zip(target.chunks_exact_mut(2 * stride))
+            {
+                let (top, bottom) = pair.split_at_mut(stride);
+                for (&[r, g, b], out) in row.iter().zip(top.chunks_exact_mut(6)) {
+                    out.copy_from_slice(&[r, g, b, r, g, b]);
+                }
+                bottom.copy_from_slice(top);
+            }
+            return;
+        }
         let mut prev = usize::MAX;
         for dy in 0..h as usize {
             let y = y0 + dy;

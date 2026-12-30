@@ -566,3 +566,36 @@ Uncapped CPU utilization rose from about 100% to 168–225% across cores.
 All 24 native PNG comparisons matched exactly, crossing the six modes above
 with Komorebi, Alpine, Nordlys and Cyberpunk in that order, seed 1984,
 starting at zero seconds and advancing 13 seconds per case.
+
+## Train rendering and terminal compression
+
+A three-second macOS sample of the train window at seed 1984 counted 774
+leaf samples in miniz compression and block flushing. Native builds now
+reuse Rayon workers for terrain and independent byte-aligned DEFLATE blocks.
+The terminal receives a single zlib stream per frame. Set
+`RAYON_NUM_THREADS=4` to limit the shared pool on CPU-constrained machines.
+
+Local Apple Silicon release comparison against 4af7d94. Each cell reports
+the median of three alternating runs with
+`train --seed 1984 --camera CAMERA --world WORLD --benchmark 120`.
+The figures include 960×540 scaling and Kitty encoding to /dev/null.
+The first window case overlapped the tail of the smoke tests.
+Director covers only the opening four seconds.
+
+| Scene | Generation ms before → after | Encoding ms before → after | Frames/s before → after |
+|---|---:|---:|---:|
+| Komorebi window | 1.69 → 1.60 | 1.36 → 0.63 | 327 → 445 |
+| Komorebi carriage | 1.91 → 1.67 | 0.70 → 0.29 | 382 → 509 |
+| Komorebi exterior | 2.27 → 2.12 | 1.26 → 0.59 | 283 → 367 |
+| Komorebi landscape | 1.81 → 1.53 | 1.50 → 0.52 | 301 → 488 |
+| Komorebi driver | 1.88 → 1.46 | 1.67 → 0.65 | 281 → 472 |
+| Komorebi director | 1.70 → 1.39 | 1.41 → 0.55 | 321 → 520 |
+| Alpine window | 1.85 → 1.55 | 1.69 → 0.54 | 282 → 475 |
+| Nordlys window | 1.90 → 1.52 | 1.57 → 0.53 | 288 → 487 |
+| Cyberpunk window | 2.15 → 1.81 | 1.32 → 0.49 | 288 → 434 |
+
+Uncapped CPU utilization rose from 152–199% to 334–417%. Average packet
+sizes changed by −1.3% to +2.1%. Terminal display speed remains unmeasured.
+Native exports matched byte for byte for all six cameras across four worlds
+at seed 1984, advancing by 13 seconds per case. The compression test decodes
+the stream and compares its full contents after worker and size changes.
