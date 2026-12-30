@@ -251,6 +251,8 @@ pub struct Scene {
     pub seed: u64,
     pub seconds: f64,
     pub train_time: f64,
+    pub train_acceleration: f64,
+    pub train_jerk: f64,
     pub clock: f32,
     pub mode: crate::presets::Mode,
     pub pose: Pose,
@@ -558,6 +560,16 @@ impl Scene {
             seed: world.seed,
             seconds,
             train_time: ride.train_time(),
+            train_acceleration: if ride.mode == crate::presets::Mode::Train {
+                ride.train().acceleration
+            } else {
+                0.0
+            },
+            train_jerk: if ride.mode == crate::presets::Mode::Train {
+                ride.train().jerk
+            } else {
+                0.0
+            },
             clock: ride.clock(),
             mode: ride.mode,
             pose,

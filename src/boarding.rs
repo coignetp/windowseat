@@ -71,11 +71,11 @@ impl Visit {
             Phase::Away
         } else if left <= LATCH_LEAD {
             Phase::Latched
-        } else if left <= LATCH_LEAD + SLIDE {
+        } else if time >= stop.arrival + stop.dwell - (LATCH_LEAD + SLIDE) {
             Phase::Closing
-        } else if left <= 6.8 {
+        } else if time >= stop.arrival + stop.dwell - 6.8 {
             Phase::Boarding
-        } else if age < SLIDE {
+        } else if time < stop.arrival + SLIDE {
             Phase::Opening
         } else if age < 6. {
             Phase::Alighting

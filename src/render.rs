@@ -362,7 +362,7 @@ impl Renderer {
                 if self.layers.atmosphere {
                     atmosphere::glass_rain(c, weather, light, seconds);
                 }
-                views::carriage(c, light, seconds);
+                views::carriage(c, scene);
                 views::window_reflections(c, reflection, seconds, seed, region);
             }
             (Camera::Driver, Mode::Train | Mode::Drive) => views::cab(c, light, mode),
@@ -376,8 +376,7 @@ fn opposing_train(c: &mut Canvas, scene: &Scene, view: &projection::View, light:
     let Some(other) = scene.passing_train else {
         return;
     };
-    let px = view.track_x(other);
-    if (-190..690).contains(&px) {
+    if view.train_visible(other) {
         views::train_body(c, scene, view, light, other, 196, false);
     }
 }

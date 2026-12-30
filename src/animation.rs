@@ -129,6 +129,20 @@ pub fn cloud_drift(seconds: f64) -> (i32, i32) {
     (large, small)
 }
 
+/// Small deterministic cabin response to braking, traction and track motion.
+/// Positive longitudinal acceleration pulls loose objects toward the rear.
+pub fn carriage_response(seconds: f64, acceleration: f64, jerk: f64, speed: f64) -> f64 {
+    if !seconds.is_finite() || !acceleration.is_finite() || !jerk.is_finite() {
+        return 0.0;
+    }
+    let travel = if speed > 0.8 {
+        (seconds * 1.7).sin() * 0.16
+    } else {
+        0.0
+    };
+    (acceleration * 0.30 + jerk * 0.08 + travel).clamp(-1.5, 1.5)
+}
+
 /// Pixel-sized suspension movement for the scenery seen through train glass.
 /// The amplitude fades to zero as the train enters a station.
 pub fn train_suspension(distance: f64, speed: f64) -> (i32, i32) {
@@ -225,6 +239,18 @@ mod tests {
         close(eased_window(3.0, 0.0, 2.0, 0.5), 0.0);
         close(eased_window(0.000001, 0.0, 2.0, 0.5), 0.0);
         close(eased_window(1.999999, 0.0, 2.0, 0.5), 0.0);
+    }
+
+    #[test]
+    fn carriage_response_is_deterministic_bounded_and_stationary_at_rest() {
+        assert_eq!(carriage_response(1.0, 0.0, 0.0, 0.0), 0.0);
+        assert_eq!(
+            carriage_response(1.0, 0.4, 0.0, 5.0),
+            carriage_response(1.0, 0.4, 0.0, 5.0)
+        );
+        assert!(carriage_response(1.0, 0.4, 0.0, 5.0) > carriage_response(1.0, -0.4, 0.0, 5.0));
+        assert_eq!(carriage_response(1.0, f64::NAN, 0.0, 5.0), 0.0);
+        assert!(carriage_response(1.0, 100.0, 50.0, 5.0).abs() <= 1.5);
     }
 
     #[test]

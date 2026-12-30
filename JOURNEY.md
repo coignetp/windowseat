@@ -3,10 +3,13 @@
 [Roadmap](PLAN.md) · [Station overhaul](STATIONS.md) · [Current queue](NEXT.md)
 
 P0–P2 implementation is complete in generation 4 and its evidence is in the
-[completion record](REVIEW.md#p0-p2-station-and-train-completion--2026-12-30).
-P2–P6 continue the ride beyond the platform. Collect P5 measurements with
-the first P0 captures and repeat them after every iteration. The dedicated
-optimization pass follows the denser scenes so it can address measured costs.
+[completion record](REVIEW.md#p0p2-station-and-train-completion--2026-12-30).
+Follow the [train queue](NEXT.md#next-train-milestone) for the next
+changes. Begin with [Camera 2](NEXT.md#t0). Extend the existing canyon
+bend into [occasional route turns](NEXT.md#t5) after the cabin motion
+prototype. Reuse P2 motion checks for passing trains and P4 material checks
+for carriage artwork. Collect P5 timings throughout. The freight pilot
+depends on P3 site access and safe opposing traffic before P6.2.
 
 ## P2 · Train movement and journey
 
@@ -91,7 +94,7 @@ Split completion into these verifiable checks:
   retain shape and the Alpine night/day control pair remains distinguishable.
 
 **Finish** with paired clips and stills for every region. Record visible
-shimmer, readability and subject continuity using [G3–G5](GRAPHICS.md).
+shimmer, readability and subject continuity using [G3–G5](PLAN.md#graphics-roadmap).
 Investigate abrupt frame changes with layer masks. Document intentional
 changes to color and texture separately from world geometry changes.
 
@@ -164,7 +167,7 @@ timers.
 | --- | --- | --- |
 | Interactive cadence | Terminal targets 30 FPS, browser capped at 60 FPS | Count actual presentations on normal and high-refresh displays |
 | Native generation plus encoding | p95 below 12 ms at 960×540 on the reference machine | Measure combined frame times directly, including dense stops |
-| Delivered frame interval | p95 ≤ 36.7 ms at 30 Hz and ≤ 18.3 ms at 60 Hz | Investigate every gap over two frame periods under [S4](SCENE.md#s4-measure-delivery) |
+| Delivered frame interval | p95 ≤ 36.7 ms at 30 Hz and ≤ 18.3 ms at 60 Hz | Investigate every gap over two frame periods under [S4](PLAN.md#s4-measure-delivery) |
 | Paused native process | Average below 1% of one core over a quiet minute | Compare paused CPU with active playback and verify immediate resume |
 | Long ride | No sustained growth after warm-up over 60 minutes | Compare equal intervals, cache limits, repeated visits and post-resize memory |
 
@@ -219,7 +222,7 @@ report with occurrence, clearance, replay and visual capture paths.
 
 **Finish** each family with a forced example, a naturally occurring seed,
 a nearby negative control and a compatibility decision. Record changes to
-generation, save data or shared links under [W4](WORLD.md#w4-release-and-compatibility).
+generation, save data or shared links under [W4](PLAN.md#w4-release-and-compatibility).
 Keep the existing four regions as the first proving ground.
 
 Use the 100-seed-per-region sweep as the common natural-seed baseline:

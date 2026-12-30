@@ -4,7 +4,7 @@
 
 The implemented station and train work uses generation 4. A complete visit
 is captured for Hinode Harbor and Market Station, with the other regional
-layouts in the same automated matrix. See the [P0–P2 completion record](REVIEW.md#p0-p2-station-and-train-completion--2026-12-30).
+layouts in the same automated matrix. See the [P0–P2 completion record](REVIEW.md#p0p2-station-and-train-completion--2026-12-30).
 The normal-speed reference display review remains a release task; a past
 defect remains a regression case until reproduced on the current build.
 
@@ -66,7 +66,7 @@ A − 50 s to D + 15 s at normal speed for each reference stop.
 
 **Exit** — No unexpected generation 3 differences. Every required object
 has one base and its lighting follows that base. A layout change that moves
-existing sites goes through [W4](WORLD.md#w4-release-and-compatibility).
+existing sites goes through [W4](PLAN.md#w4-release-and-compatibility).
 
 ### 0.3 Correct placement and boarding
 

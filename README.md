@@ -134,7 +134,7 @@ Weather IDs, climate eligibility, transition duration, precipitation, visibility
 
 ## Development
 
-Run the Rust checks with `cargo test --locked`. `tests/release.sh` builds and installs the CLI in a temporary directory, runs the terminal interaction checks, and simulates a journey. The [roadmap](PLAN.md) coordinates [world generation](WORLD.md), [scene rendering](SCENE.md) and [graphics](GRAPHICS.md). Start with the [implementation queue](NEXT.md) and use the [ride checklist](RIDE.md) for release review.
+Run the Rust checks with `cargo test --locked`. `tests/release.sh` builds and installs the CLI in a temporary directory, runs the terminal interaction checks, and simulates a journey. The [roadmap](PLAN.md) coordinates [world generation](PLAN.md#world-generation-roadmap), [scene rendering](PLAN.md#scene-rendering-roadmap) and [graphics](PLAN.md#graphics-roadmap). Start with the [implementation queue](NEXT.md) and use the [ride checklist](RIDE.md) for release review.
 
 The renderer uses authored pixel-art sprites over seeded world coordinates. A shared scene feeds each camera, so rolling shore hills, occasional arched water bridges, roads, platforms, traffic and animation stay aligned as the view changes. The browser build exposes the renderer through a small WebAssembly interface; terminal input, audio and persistence remain part of the native application. See [RENDERERS.md](RENDERERS.md) for the scene boundary and diagnostic renderer.
 

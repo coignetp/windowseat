@@ -97,32 +97,64 @@ fn geography_survives_chunk_boundaries_and_eviction() {
 }
 
 #[test]
+fn carriage_materials_follow_region_under_identical_light() {
+    use crate::pixels::{rgb, Canvas, WIDTH};
+    let ride = Ride::default();
+    let mut world = World::for_ride(&ride);
+    let mut scene = crate::scene::Scene::sample(&mut world, &ride);
+    let mut seats = std::collections::HashSet::new();
+    let mut panels = std::collections::HashSet::new();
+    let glass = rgb(0x20d3c4);
+    for region in [
+        Region::Komorebi,
+        Region::Alpine,
+        Region::Nordlys,
+        Region::Cyberpunk,
+    ] {
+        scene.district.region = region;
+        let mut frame = Canvas::new();
+        frame.pixels.fill(glass);
+        crate::views::carriage(&mut frame, &scene);
+        let pixel = |x, y| frame.pixels[(y * WIDTH + x) as usize];
+        assert!(seats.insert(pixel(42, 155)));
+        assert!(panels.insert(pixel(24, 84)));
+        assert_eq!(pixel(240, 100), glass);
+    }
+}
+
+#[test]
 fn carriage_window_and_foreground_are_balanced() {
     use crate::pixels::{rgb, Canvas, WIDTH};
 
-    let ride = Ride::default();
-    let light = atmosphere::light(&ride, crate::weather::conditions(&ride));
+    let mut ride = Ride {
+        camera: Camera::Carriage,
+        ..Ride::default()
+    };
+    let mut world = World::for_ride(&ride);
     let scenery = rgb(0x20d3c4);
     let mut frame = Canvas::new();
-    for seconds in [0.0, 1.25, 3.75] {
+    let mut baseline = None;
+    for elapsed in [0.0, 1.25, 3.75] {
+        ride.elapsed = elapsed;
+        let scene = crate::scene::Scene::sample(&mut world, &ride);
         frame.pixels.fill(scenery);
-        crate::views::carriage(&mut frame, light, seconds);
+        crate::views::carriage(&mut frame, &scene);
         let pixel = |x, y| frame.pixels[(y * WIDTH + x) as usize];
-
         assert_eq!(pixel(86, 80), scenery);
         assert_eq!(pixel(WIDTH - 87, 80), scenery);
-        assert_ne!(pixel(85, 80), scenery);
-        assert_ne!(pixel(WIDTH - 86, 80), scenery);
-        for y in 28..116 {
-            for x in 50..83 {
-                assert_eq!(pixel(x, y), pixel(WIDTH - 1 - x, y), "curtain {x},{y}");
-            }
+        assert_ne!(pixel(80, 80), scenery);
+        assert_ne!(pixel(WIDTH - 80, 80), scenery);
+        assert_eq!(pixel(42, 155), pixel(WIDTH - 43, 155));
+        assert_ne!(pixel(240, 200), scenery);
+        let current = frame.pixels.clone();
+        if let Some(first) = &baseline {
+            assert_ne!(
+                first, &current,
+                "cabin animation should follow sampled time"
+            );
+        } else {
+            baseline = Some(current);
         }
-        for x in 0..76 {
-            assert_eq!(pixel(x, 146), pixel(WIDTH - 1 - x, 146), "seat {x}");
-        }
-        assert_ne!(pixel(17, 146), pixel(18, 146));
-        assert_ne!(pixel(71, 146), pixel(72, 146));
     }
 }
 

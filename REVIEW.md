@@ -715,3 +715,53 @@ worst frames and observed a 14.23 ms cold frame, while p95 stayed at
 These are local baselines, not acceptance against the 960×540 target or live
 output path; raw data is under `target/plan-review/performance-run4/` and
 `target/plan-review/alpine-profile-repeat/`.
+
+## T1 passing train
+
+Komorebi seed 6, clear, 09:00, 419.6–429.6 s. The Window and Exterior
+motion captures at 480×270 and 320×180 matched byte for byte at all
+1,200 shared 30/60 Hz timestamps. At 60 Hz the train bounds intersect
+the canvas on frames 132–470 inclusive. Inspect frames 131/132 and
+470/471 for the entry and exit. Each frame JSON reports the internal
+pixel interval in `scene.passing_bounds`, excluding the right endpoint.
+
+The unculled reference sweep covers 921 integer center positions, both
+sizes and the Carriage overlay. At −191 the right coupler reaches column
+13. The sweep pins −205/−204 and 681/682 as empty/partial transitions.
+The reversal test compares the same station visit at noon and midnight.
+Only 30 lamp pixels change on reversal. At rest the local service faces
+right. The bridge service faces left regardless of observer speed.
+The water controls at 420.6 and 428.6 s passed.
+
+Sampled frames show the oncoming train entering from the right, crossing
+behind the local train and clearing the left edge. The window trim hides
+the last few columns. Local replay: `target/plan-review/t1-pass.mp4`
+(Window above Exterior). Human normal-speed review remains open.
+
+## T2 regional trains
+
+Run `cargo run --release --locked --example train_review` for the
+320×180 Carriage and Exterior pairs in `target/plan-review/t2`. The
+480×270 overlays mark horizontal bounds in red, six door centers in
+yellow and twelve wheel contacts in cyan. All four finishes fit the T1
+bounds with the original axle and door positions.
+
+Compared the four pairs at noon, rainy 22:00 and the Nordlys 1984 exit
+at 1081.197 s. The exit is a controlled substitution of the district
+region on Nordlys geometry. Komorebi and Cyberpunk had no tunnel in
+the first 48 reference legs. The closest daytime profiles are Komorebi
+and Nordlys. The latter has a raised roof and insulated window rims
+that remain visible at 320 pixels. The Cyberpunk wedge and Alpine roof
+vents distinguish the other pair even without labels. Human 1× playback
+review remains open.
+
+`cargo test --release --locked` covers the 48 generated combinations per
+region and named stops, including umlauts at 320 pixels. It samples both
+sides of every phase boundary and the boundary itself at 30 and 60 Hz
+for a short halt and a long major stop. The HUD timetable, panel and
+exterior share the departure instant and served doors. The tests also
+cover reboarding, repeated and backward samples, stable occupancy and
+the 312-pixel opening at rows 80, 100 and 130 across 32 samples per region.
+
+`python3 tests/review_sequences.py --stations matrix --output target/plan-review/t2-matrix`
+completed 240 visits with zero failures.

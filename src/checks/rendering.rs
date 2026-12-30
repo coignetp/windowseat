@@ -101,7 +101,7 @@ fn cab_and_tracking_shots_survive_still_mode() {
         ride.camera = Camera::Exterior;
         let tracking = frame(&mut renderer, &ride);
         for x in [105, 240, 375] {
-            assert_eq!(pixel(&tracking, x, 212), rgb(0x272838));
+            assert_eq!(pixel(&tracking, x, 212), rgb(0x261f2c));
             assert_ne!(pixel(&tracking, x, 205), pixel(&tracking, x, 212));
         }
     }

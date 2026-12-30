@@ -54,9 +54,9 @@ continuous playback and a repeat after leaving and revisiting the area.
 Preserve the [renderer boundary](RENDERERS.md). A camera may change how
 an object is drawn. Object placement belongs to the shared world.
 
-Use [world generation](WORLD.md) for placement and support,
-[scene rendering](SCENE.md) for motion and delivery, and
-[graphics](GRAPHICS.md) for readability and visual rhythm.
+Use [world generation](PLAN.md#world-generation-roadmap) for placement and support,
+[scene rendering](PLAN.md#scene-rendering-roadmap) for motion and delivery, and
+[graphics](PLAN.md#graphics-roadmap) for readability and visual rhythm.
 
 ## Scenes to inspect
 
@@ -84,7 +84,7 @@ falls outside the first half hour and needs its own playback check.
 
 ## Weather and Director
 
-Use [G4](GRAPHICS.md#g4-review-weather-and-light) for light and weather.
+Use [G4](PLAN.md#g4-review-weather-and-light) for light and weather.
 Compare Director to the uninterrupted Window ride. Review every cut that
 hides an opening, reverses movement abruptly or interrupts an arrival.
 
@@ -149,7 +149,7 @@ Log additional fresh-seed and focused checks separately.
 
 Copy one row per run into [REVIEW.md](REVIEW.md). Include revision,
 generation, host version, machine, display refresh, size, starting clock
-and weather above the table. Attach [S4 measurements](SCENE.md#s4-measure-delivery)
+and weather above the table. Attach [S4 measurements](PLAN.md#s4-measure-delivery)
 including warm memory and cache occupancy.
 
 | World, seed, mode, view | Journey interval | Subject or distraction | p50 / p95 / worst gap and time | Replay and decision | Responsible stream |

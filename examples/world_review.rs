@@ -186,6 +186,7 @@ fn trace(scene: &Scene, camera: Camera) -> Value {
     json!({
         "tracks":tracks,"layouts":scene.district.layouts,"visit":scene.visit,"railway":scene.district.railway,"camera":scene.director,"active":active,
         "weather":format!("{:?}",scene.weather),"light":[scene.light.horizon,scene.light.water],
+        "passing_bounds":scene.passing_train.filter(|_| view.broadside && scene.mode == Mode::Train).map(|x| view.train_bounds(x)),
         "train_x":scene.pose.point.x,"landmarks":landmarks,
         "observer":{"x":scene.pose.point.x,"z":scene.pose.point.z,
             "heading":scene.pose.heading,"ground":scene.observer().ground_meters,
