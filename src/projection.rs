@@ -1,3 +1,5 @@
+mod texture;
+use texture::Texture;
 use crate::weather::Conditions;
 use crate::geography::{Point, Section};
 use crate::navigation::Pose;
@@ -269,7 +271,7 @@ impl GroundColors {
         }
     }
 
-    fn at(&self, point: Point, section: Section, district: &District) -> Option<Color> {
+    fn at(&self, point: Point, section: Section, district: &District, texture: Texture) -> Option<Color> {
         let Point { x, z } = point;
         let station = district.station_distance(x);
         let junction = district.junction_distance(x, station);
@@ -286,6 +288,11 @@ impl GroundColors {
                 None
             };
         }
+        let grain = texture.grain(district.map.key ^ 0x81d9, point, district.region);
+        let rough = |color: Color, strength: f32| {
+            let offset = (grain * strength * (1.0 - self.accumulation * 0.7)).round() as i16;
+            color.map(|channel| (i16::from(channel) + offset).clamp(0, 255) as u8)
+        };
         let main = (z - section.road).abs();
         let inland = (z - section.inland).abs();
         let crossing = junction < 3.7 && z >= section.inland - 2.8 && z <= section.path;
@@ -331,7 +338,7 @@ impl GroundColors {
             } else if x.rem_euclid(2.2) < 0.48 {
                 mix(self.road, self.wood, 0.49)
             } else {
-                self.gravel
+                rough(self.gravel, 34.0)
             });
         }
         if main < 4.6 || inland < 3.8 || crossing || far_road {
@@ -344,7 +351,7 @@ impl GroundColors {
             if stripe || edge || crosswalk {
                 return Some(self.line);
             }
-            let mut road = self.road;
+            let mut road = rough(self.road, 14.0);
             if self.night_rain > 0.25 && main < 4.6 {
                 let lamp = (x / 34.0).floor() as i64;
                 let key = hash(district.map.key ^ lamp as u64 ^ 0x9be2);
@@ -368,12 +375,12 @@ impl GroundColors {
             let col = (u.floor() as i64 as u64).wrapping_mul(0x9e3779b97f4a7c15);
             unit(district.map.key ^ col ^ v.floor() as i64 as u64)
         };
-        let fine = sample(x * 1.65, z * 3.0);
+        let fine = (0.5 + grain).clamp(0.0, 1.0);
         let path = (z - section.path).abs();
         if path < 1.65 {
             let worn = (path - 0.85).abs() < 0.29;
-            return Some(mix(self.gravel, if worn { self.platform } else { self.soil },
-                0.08 + fine * 0.23));
+            return Some(rough(mix(self.gravel, if worn { self.platform } else { self.soil },
+                0.08 + fine * 0.23), 32.0));
         }
         let edge = from_shore.abs().min(from_bank.abs());
         if edge < 2.55 {
@@ -381,22 +388,28 @@ impl GroundColors {
             return Some(mix(self.bank, if wet { self.reflect } else { self.stone },
                 0.12 + fine * 0.34));
         }
-        let patch = sample(x / 8.0, z / 5.0);
+        let warp = f64::from(grain) * 0.55;
+        let patch = sample((x + warp) / 8.0, (z - warp) / 5.0);
+        let (x, z) = if district.region == Region::Cyberpunk {
+            (x, z)
+        } else {
+            (x + warp * 0.65, z - warp * 0.45)
+        };
         let clump = match district.region {
             Region::Komorebi => sample((x + z * 0.28) / 2.4, z / 0.85),
             Region::Alpine => sample((x - z * 0.55) / 1.8, z / 1.45),
             Region::Nordlys => sample(x / 3.6, (z + x * 0.18) / 0.95),
             Region::Cyberpunk => sample(x / 2.8, z / 2.3),
         };
-        let grain = patch * 0.32 + clump * 0.46 + fine * 0.17;
+        let grain = (patch * 0.24 + clump * 0.32 + fine * 0.44).clamp(0.0, 1.0);
         if let Some(color) = self.parcel(point, section, district, station, grain) {
-            return Some(color);
+            return Some(rough(color, 14.0));
         }
-        let hedge = z < section.inland - 8.0 && z.rem_euclid(23.0) < 1.15;
+        let hedge = point.z < section.inland - 8.0 && point.z.rem_euclid(23.0) < 1.15;
         Some(if hedge {
             mix(self.grass, self.road, 0.31)
         } else {
-            let ground = mix(self.grass, self.grass_light, grain);
+            let ground = rough(mix(self.grass, self.grass_light, grain), 19.0);
             let material = match district.region {
                 Region::Komorebi => self.crop,
                 Region::Alpine => self.stone,
@@ -495,6 +508,9 @@ fn paint_terrain(
     let mut depth = view.near;
     while depth < 1450.0 {
         let haze = 0.10 + ((depth - view.near) / 430.0_f64).min(1.0) as f32 * 0.62 + light.fog * 0.23;
+        // Approximate the ground footprint from horizontal and longitudinal spacing.
+        let projected = depth * depth / (view.height.max(3.5) * view.focal);
+        let texture = Texture::new((depth / view.focal * projected).sqrt());
         let along_track =
             (view.sin.abs() < 1e-8).then(|| district.map.section(view.eye.x + view.cos * depth));
         for (column, end) in ceiling.iter_mut().enumerate() {
@@ -508,7 +524,7 @@ fn paint_terrain(
             if row >= *end {
                 continue;
             }
-            let color = colors.at(point, section, district).map(|color| {
+            let color = colors.at(point, section, district, texture).map(|color| {
                 let stone = mix(colors.stone, colors.soil, 0.28);
                 let surface = mix(color, stone, height.rock * 0.58);
                 let shade = if height.rock > 0.045 {
@@ -596,7 +612,6 @@ fn paint_terrain(
             *end = row;
         }
         // Resolve thin road and platform markings even with a distant lens.
-        let projected = depth * depth / (view.height.max(3.5) * view.focal);
         depth += projected.clamp(0.030, depth * 0.065 + 0.15);
     }
     // Beyond the sampled terrain, continue the distant bank to the skyline.
@@ -1049,6 +1064,7 @@ mod tests {
                     Point { x, z: 11.2 },
                     scene.district.map.section(x),
                     &scene.district,
+                    Texture::new(0.1),
                 )
                 .unwrap()
         };
@@ -1082,10 +1098,10 @@ mod tests {
                 let x = x + offset;
                 let section = district.map.section(x);
                 let deck = Point { x, z: section.shore + 5.0 };
-                assert_eq!(colors.at(deck, section, district).is_some(), offset == 0.0);
+                assert_eq!(colors.at(deck, section, district, Texture::new(0.1)).is_some(), offset == 0.0);
                 assert_eq!(district.elevation(deck, section).meters > 0.0, offset == 0.0);
                 let channel = Point { x, z: (section.shore + section.opposite) * 0.5 };
-                assert_eq!(colors.at(channel, section, district), None);
+                assert_eq!(colors.at(channel, section, district, Texture::new(0.1)), None);
                 assert_eq!(district.elevation(channel, section).meters, 0.0);
             }
         }
