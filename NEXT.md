@@ -2,9 +2,9 @@
 
 ## Next train milestone
 
-**Next implementation is T5.** T1 through T4 are implemented. Keep the
-Camera 2 opening checks and regional train comparisons in the regression
-suite while prototyping curves. Human playback review remains open.
+T0 through T4 are implemented. No train implementation milestone is queued.
+Keep the Camera 2 opening checks and regional train comparisons in the
+regression suite. Human playback review remains open.
 
 Use generation 4 at `19d4441` as the comparison build. Retain the silent
 default, timetable, Camera 1 framing and 30 FPS terminal / 60 FPS browser
@@ -13,17 +13,15 @@ are the stop regression suite. Record visual decisions separately.
 
 | Order | Priority | First reviewable result | Dependency |
 | --- | --- | --- | --- |
-| [T0](#t0) | Highest | Camera 2 with depth, responsive light and movement during braking | Existing Carriage and timetable |
-| [T1](#t1) | High | A complete passing train with correct end lights | Existing bridge encounter |
-| [T2](#t2) | High | Four distinct regional trains, inside and out, with a working stop panel | T0 interior and T1 car roles |
+| [T0](#t0) | Implemented | Camera 2 with depth, responsive light and movement during braking | Existing Carriage and timetable |
+| [T1](#t1) | Implemented | A complete passing train with correct end lights | Existing bridge encounter |
+| [T2](#t2) | Implemented | Four distinct regional trains, inside and out, with a working stop panel | T0 interior and T1 car roles |
 | [T3](#t3) | Implemented | Follow one oncoming train from Driver to Window | T1 bounds and verified track clearance |
 | [T4](#t4) | Implemented | One connected freight siding with a slow shunting movement | T3 traffic and site access |
-| [T5](#t5) | Route feature | Occasional left and right turns visible from the seat, cab and exterior | Prototype on an existing bend after T0, integrate with T3 and T4 before rollout |
 
-Profile before T0 and after each change. Keep one unaffected control per
-patch. For every milestone record the seed, region, clock, weather, camera,
-journey interval, revision, before/after captures and decision in
-[REVIEW.md](REVIEW.md). All items below are planned.
+The sequence below records the implementation order. For playback review,
+record the seed, region, clock, weather, camera, journey interval, revision,
+captures and decision in [REVIEW.md](REVIEW.md).
 
 ### Delivery sequence
 
@@ -34,11 +32,9 @@ edits separate so a failed replay identifies the responsible change.
 | --- | --- | --- |
 | 1 | T0.1 in daylight with motion disabled | Compare two seat compositions at the same tick and keep the clearer one |
 | 2 | T0.2 motion, then T0.3 lighting | Isolate each effect against the chosen composition, then watch T0.4 |
-| 3 | T5.1 camera experiment on existing track | Save two bend clips and a straight control. Use the findings to design T1 car geometry |
-| 4 | T1 bounds and lamps, then T2 artwork and panel | Prove complete car visibility before changing silhouettes. Recheck all six doors |
-| 5 | T3 single passing loop | Replay the same meeting from the cab, passenger seat and exterior |
-| 6 | T4 parked yard, then shunting | Reject unsuitable sites before enabling movement |
-| 7 | T5.2–T5.4 generated turns | Recheck T0 motion, T3 traffic, T4 clearances and existing saves on candidate routes |
+| 3 | T1 bounds and lamps, then T2 artwork and panel | Prove complete car visibility before changing silhouettes. Recheck all six doors |
+| 4 | T3 single passing loop | Replay the same meeting from the cab, passenger seat and exterior |
+| 5 | T4 parked yard, then shunting | Reject unsuitable sites before enabling movement |
 
 ### Reference journeys
 
@@ -71,19 +67,18 @@ target/release/examples/world_review events 1985 nordlys storm 1
 ```
 
 [Existing capture tools](CONTRIBUTING.md#isolated-world-review) provide
-manifests, layer masks, frame differences and replay. Add the cabin masks,
-traffic diagnostics and curve statistics below with their respective
-milestones. The existing water sweep does not measure them.
+manifests, layer masks, frame differences and replay. Add cabin masks and
+traffic diagnostics with their respective review cases. The existing water
+sweep does not measure them.
 
 <a id="t0"></a>
 
 ### T0 · Rebuild Camera 2 around the passenger seat
 
-The [interior](src/views.rs) mirrors the seats and curtains, draws fixed
-table props and moves the curtain hem by one pixel on a timer. The
-[renderer](src/render.rs) already moves scenery behind the glass and adds
-rain and reflections. The missing cues are depth, changing light on surfaces
-and a response to the train's motion.
+The [interior](src/views.rs) now frames the view from one passenger seat,
+with fixed table props, shaped curtains and a clear landscape opening. The
+[renderer](src/render.rs) moves scenery behind the glass and adds rain and
+reflections. Cabin light and restrained prop motion respond to the ride.
 
 #### T0.1 · Establish the view from one seat
 
@@ -122,7 +117,6 @@ Compare geometry masks separately from shadows and color changes.
   rest, and opposite response under acceleration and braking.
 - [ ] Human review the motion through a full braking, dwell and restart at
   1×. Confirm it reads as inertia and does not compete with scenery.
-  Reserve lateral response for the signed curvature supplied by T5.
 
 **Motion inputs.** [Journey](src/transport.rs) already provides acceleration
 and jerk. Pass the sampled values through [Scene](src/scene.rs) to
@@ -135,7 +129,6 @@ a Director blend. Avoid accumulating state across frame draws.
 | Cruise | Slight distance-driven vibration at the free ends | Nearly level | No synchronized metronome effect |
 | Braking | Strap tips forward, heavier cloth follows | Surface rises toward the front | Opposite direction on acceleration |
 | Dwell | Come to rest after the final response | Level by mid-dwell | Compare two settled masks while platform actors continue |
-| T5 bend | Strap deflects toward the outside of the curve | Higher at the outside edge | Mirror the bend and verify the response reverses |
 
 #### T0.3 · Let the outside light reach the seat
 
@@ -353,92 +346,6 @@ the source of truth. The seconds below describe the current implementation.
   Review the closest pair and busiest approach. Compare stop times, saves
   and shared links before expanding beyond the pilot.
 
-<a id="t5"></a>
-
-### T5 · Let the train turn occasionally
-
-The [railway](src/world/railway.rs) already provides a small lateral bend
-on canyon approaches. [Train heading](src/simulation.rs) follows its slope,
-but [side cameras](src/projection.rs) face a fixed 90° and the exterior
-artwork places cars along a horizontal line. Use that bend to prove the
-camera and wheel geometry first. Then add longer, occasional left and right
-curves where the terrain allows them.
-
-#### T5.1 · Prototype and choose the rhythm
-
-- [ ] Pin a canyon approach, a straight control and a forced curve in each
-  direction. Capture entry, maximum curvature, midpoint and exit. Plot
-  distance, heading and curvature beside the frames.
-- [ ] Start by trying one noticeable turn every 3–6 minutes of cruise,
-  with 8–20 seconds of turning and a 4–10° change of heading. These are
-  tuning ranges. Compare a subtler and a stronger version at normal speed.
-  Keep long straight stretches and avoid regular left-right oscillation.
-- [ ] Vary the length of the straight after a turn before easing back toward
-  the corridor. Prefer a shoreline, hillside or valley as a reason to bend.
-  Skip a turn when space is tight. Keep the route automatic.
-
-**First experiment.** In Nordlys, compare the two short-tunnel bends in
-[the reference journeys](#reference-journeys). The current alignment spans
-500 m on either side of the bend center. Its slope is zero at the center,
-so a single screenshot there misses the change of heading. Sample both
-sides at 100 m intervals using `transport::leg_time_at`. Compare the
-existing fixed side view with the track normal at identical travel times.
-Keep the straight section immediately after the bend as the control.
-
-#### T5.2 · Generate a continuous track
-
-- [ ] Seed curve candidates by leg and stable site key. Reserve the entire
-  swept envelope including car overhang, poles and parallel lines. Keep
-  platforms, turnouts, yards, crossings, bridges and tunnel mouths straight
-  in the first version. Reject conflicts with buildings, water and grades.
-- [ ] Join straights with smooth transitions in position, tangent and
-  curvature. Generate the same curve from either adjacent chunk. Sample
-  both rails at constant gauge along the local normal. Space sleepers,
-  poles and bogies by distance along the track.
-- [ ] Map timetable progress to arc length and back. Keep station anchors,
-  stop times and zero speed at dwell. Measure actual speed and lateral
-  acceleration through entry and exit. Reject curves that force speed
-  jumps or break the existing braking profile.
-- [ ] Compare generation 4 saves, links and recordings before rollout.
-  If seeded geometry changes, follow [W4](PLAN.md#w4-release-and-compatibility)
-  and record the generation and migration decision.
-
-**Geometry decisions to settle before rollout**
-
-| Decision | Proposed implementation | Proof |
-| --- | --- | --- |
-| Travel distance | Build a monotone table of centerline distance against route x per leg. Use total path length for the scheduled speed profile | Round-trip distance → x → distance at seams and braking boundaries. Report peak speed change against the straight leg |
-| Train orientation | Sample front and rear bogies along that table, then derive each car’s angle from their positions | Compare axle contact and coupler separation at maximum curvature, including when cars straddle a seam |
-| Side view | Share the local tangent and normal across terrain, sprites, poles, glass and panorama projection | Track a near pole and distant ridge through entry and exit. Check heading wrap in both directions |
-| Cabin forces | Use signed lateral acceleration, speed squared times curvature, in the T0 response | Double speed on a forced curve and check the input quadruples before visual limits. At rest it must vanish |
-| Fallback | Discard the whole candidate when clearance or timing fails | Compare the rejected leg with its original straight control, including adjoining chunks |
-
-#### T5.3 · Carry the turn through every camera
-
-| Camera | Implementation | Reject if |
-| --- | --- | --- |
-| 1 · Window | Follow the local track normal and let near poles sweep past the distant landscape | Scenery reverses, horizon jumps or glass rotates |
-| 2 · Carriage | Use the same outside heading and feed signed lateral acceleration into T0 strap and liquid motion | Cabin tilts as a flat image or props slide off the table |
-| 3 · Driver | Aim along the tangent and project the rails toward the bend ahead | Rails kink at a seam or the cab cuts across the track |
-| 4 · Exterior | Place each car from its two bogie positions and project couplers between adjacent ends | Wheels leave rails, cars overlap or gaps open |
-| 5 · Landscape | Keep distant landmarks stable as the foreground rotates | Panorama snaps or repeats at a heading wrap |
-| 6 · Director | Hold one shot through the first showcase turn and test manual takeover | A cut hides the turn or resets the pose |
-
-#### T5.4 · Verify and tune
-
-- [ ] Run left, right, straight, seam and rejected-site fixtures. Compare
-  world, scene and pixels at shared 30/60 Hz times, after reverse seek,
-  cache eviction, pause, save/restore and reboarding. Include an opposing
-  train on a nearby straight and a freight approach as clearance controls.
-- [ ] Sweep 100 seeds in each region. Report accepted and skipped turns,
-  left/right counts, gaps in cruise minutes, peak curvature and lateral
-  acceleration, minimum clearance and worst wheel-to-rail error. Attach
-  the tightest turn and longest straight for review.
-- [ ] Watch two consecutive legs in Carriage and Driver. Repeat the
-  strongest turn in Exterior at both sizes. Record whether the direction
-  is clear, the frequency feels natural and the horizon is comfortable.
-  Recheck the station matrix and profile the busiest curve before rollout.
-
 ### Completion record
 
 Keep implementation, automated verification and normal-speed viewing in
@@ -448,12 +355,11 @@ with links to [review entries](REVIEW.md) as evidence becomes available.
 
 | Milestone | Implementation | Automated verification | 1× review |
 | --- | --- | --- | --- |
-| T0 | Planned | Pending · cabin masks and motion | Pending · Hinode and rainy Market |
+| T0 | Implemented | Automated checks pass | Pending · Hinode, rainy Market, tunnels and full stop |
 | T1 | Implemented | [Bounds, lamps, water and frame parity](REVIEW.md#t1-passing-train) | Komorebi 6 sampled, human 1× viewing pending |
 | T2 | Implemented | [Names, phases and 240 visits](REVIEW.md#t2-regional-trains) | Four pairs sampled, human 1× viewing pending |
 | T3 | Implemented | [Turnouts and frame comparisons](REVIEW.md#t3-oncoming-train) | 34 s replay generated, human 1× viewing pending |
 | T4 | Implemented | [2,400 approaches, access, motion and replay](REVIEW.md#t4-freight-siding) | Alpine 24 sampled, human 1× viewing pending |
-| T5 | Planned | Pending · geometry, schedule, sweep and replay | Pending · two legs and strongest turn |
 
 For each change, compare the original build and candidate using the
 [same manifest](CONTRIBUTING.md#isolated-world-review). Inspect the first

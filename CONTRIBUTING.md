@@ -136,7 +136,10 @@ Run `cargo test --locked --test cameras` and inspect the
 [synchronized sheets](REVIEW.md#c3-synchronized-camera-review). Add a case
 in `tests/cameras.rs` if the existing moments do not exercise the feature.
 Include a visibility assertion or a render with the feature removed so that
-updating the reference cannot silently accept a missing object.
+updating the reference cannot silently accept a missing object. The camera
+test also checks passing-train axle contact across seeded bridge services and
+compares removed-train bounds at 320×180 and 480×270. Its sheets and masks are
+written to `target/plan-review/c3/`.
 
 Use a stable object key, test spacing at a chunk edge, then sample terrain
 support and animation in Scene. Inspect the same instant with

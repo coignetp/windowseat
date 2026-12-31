@@ -731,6 +731,13 @@ and rainy Market dwell, and Nordlys 1984 at the portal and inside the tunnel.
 Compare each switched view with an independent seek. Check Director against
 the current shot or both source frames during a blend. At the meeting, check
 projected broadside axle heights against the passing loop within one pixel.
+The harness also sweeps seeded Komorebi bridge services and checks every
+visible passing-train axle against its selected rail in Window, Carriage,
+Driver, Exterior and Landscape. For the approach, meeting, tail and freight
+cases, removed-train bounds must remain within two pixels of the 480×270
+bounds scaled to 320×180. Signal visibility on both signed sides is checked
+for all regions across three seeds. Both size masks are saved beside the
+sheets.
 
 The train masks isolate differences after removing the opposing or freight
 train. Bounds must match exactly, visible area within 1%, and block means

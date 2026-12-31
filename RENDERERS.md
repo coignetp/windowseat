@@ -151,3 +151,7 @@ reveal inland masts, wires, signals or guardrails. Driver uses perspective,
 Exterior includes both banks, and Director inherits its source shots.
 Bridge supports remain under the deck. Check both signs of the offset,
 including an object that should be visible, before accepting new references.
+The synchronized camera harness checks train masks at 320×180 and 480×270
+and verifies visible axle projections against track across seeded services.
+It also checks railway signal visibility on both sides of the route in every
+region across three seeds.

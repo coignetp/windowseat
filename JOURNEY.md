@@ -4,10 +4,9 @@
 
 P0–P2 implementation is complete in generation 4 and its evidence is in the
 [completion record](REVIEW.md#p0p2-station-and-train-completion--2026-12-30).
-Follow the [train queue](NEXT.md#next-train-milestone) for the next
-changes. Begin with [Camera 2](NEXT.md#t0). Extend the existing canyon
-bend into [occasional route turns](NEXT.md#t5) after the cabin motion
-prototype. Reuse P2 motion checks for passing trains and P4 material checks
+Follow the [train queue](NEXT.md#next-train-milestone) for playback review.
+The full-stop [Camera 2 review](NEXT.md#t0) remains open.
+Reuse P2 motion checks for passing trains and P4 material checks
 for carriage artwork. Collect P5 timings throughout. The freight pilot
 depends on P3 site access and safe opposing traffic before P6.2.
 
@@ -21,7 +20,7 @@ visible motion errors. Keep the existing silent default.
 | --- | --- | --- |
 | 2.1 | Sample position, speed, acceleration and changes in acceleration across both ends of a leg. Compare the inverse distance-to-time calculation with the forward journey | Plot the worst transition and retain a regression for overshoot, reversal or a speed discontinuity |
 | 2.2 | Compare near sleepers, poles and distant ridges. Tie rail vibration to distance traveled and keep suspension bounded. Preserve fixed cabin edges | Shared poses at 30 and 60 Hz, zero sway at rest, paused frame replay, no additional Window crop |
-| 2.3 | Use one track centerline for sleepers, rails, switches, signal bases, bridge decks and the train. Prototype a gentle bend before changing a route | Check tangent continuity, wheel contact and stable spacing through a seam in Driver and Exterior |
+| 2.3 | Use one track centerline for sleepers, rails, switches, signal bases, bridge decks and the train | Check tangent continuity, wheel contact and stable spacing through a seam in Driver and Exterior |
 | 2.4 | Define tunnel portals, track clearance and roof coverage in the world. Sample entrance, interior and exit from the camera position. Fade outdoor light, reflections, rain and optional ambience accordingly | A short tunnel and a long one, both directions of seek, day and night, no visible rain through the roof or one-frame flash |
 | 2.5 | Integrate P1 door timing with wheel sound, braking and station cues. Compare Director with uninterrupted Window and manual takeover | No wheel motion at rest, no repeated cues, no jump after seeking into a dissolve, pause and resume verified |
 

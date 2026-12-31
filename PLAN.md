@@ -1,18 +1,14 @@
 # Windowseat roadmap
 
-**Next is [the curve prototype](NEXT.md#t5).** [The freight pilot](NEXT.md#t4), [oncoming trains](NEXT.md#t3), [passing bounds](NEXT.md#t1)
+[The freight pilot](NEXT.md#t4), [oncoming trains](NEXT.md#t3), [passing bounds](NEXT.md#t1)
 and [regional designs and stop panel](NEXT.md#t2) are implemented. Keep
 [Camera 2](NEXT.md#t0) in the playback review through braking and departure.
 
-Prototype [occasional turns](NEXT.md#t5)
-on an existing canyon bend after T0. Verify clearance with passenger and
-freight traffic before generating new curves.
-
 | Workstream | Immediate work | Evidence |
 | --- | --- | --- |
-| [World generation](PLAN.md#world-generation-roadmap) | Pin straight and curved track, check turnout clearance and freight access | Stable route geometry, supported cars and rejected conflicts |
-| [Scene rendering](PLAN.md#scene-rendering-roadmap) | Sample cabin motion and light, share track poses across cameras and profile slow frames | Deterministic braking, encounter and curve replays at 30/60 Hz |
-| [Graphics](PLAN.md#graphics-roadmap) | Rebuild Camera 2, then refine train silhouettes, lighting and regional details | Clear glass, stable fixtures and readable motion through a stop and turn |
+| [World generation](PLAN.md#world-generation-roadmap) | Keep track, turnout and freight access clear across supported trains | Stable route geometry, supported cars and rejected conflicts |
+| [Scene rendering](PLAN.md#scene-rendering-roadmap) | Preserve sampled motion across cameras and profile slow frames | Deterministic braking and encounter replays at 30/60 Hz |
+| [Graphics](PLAN.md#graphics-roadmap) | Review Camera 2, train silhouettes, lighting and regional details | Clear glass, stable fixtures and readable motion through a stop |
 
 The [station matrix](REVIEW.md#p0p2-station-and-train-completion--2026-12-30)
 passed 240 automated visits. Live motion and sign readability remain open.
@@ -45,7 +41,7 @@ Cycling, lookout, Shore and schema 1 playback already ship in the codebase.
 
 ## Longer roadmap and dependencies
 
-The [immediate queue](NEXT.md) sets implementation order. T0–T5 are
+The [immediate queue](NEXT.md) sets implementation order. T0–T4 are
 train milestones across the existing priorities. P0–P2 describe the
 generation 4 baseline. Use P3 for site access, P4 for train materials, P5
 throughout and P6 for rail traffic. The remaining work stays in
@@ -93,7 +89,7 @@ or schedule changes separately with the migration plan in [W4](PLAN.md#w4-releas
 
 # World generation roadmap
 
-**[Next train milestone](NEXT.md#next-train-milestone)** — Pin an existing canyon bend and a straight control for [T5](NEXT.md#t5). Check clearance for all cars through passing loops and freight sites. Reserve the full path of a turn before placing scenery.
+**[Next train milestone](NEXT.md#next-train-milestone)** — Check clearance for all cars through passing loops and freight sites.
 
 Provide a repeatable answer to what exists at a location, even when the
 traveler arrives from the opposite direction or after a long seek. Use
@@ -185,7 +181,7 @@ compatibility decision and advisory outliers have replayable examples.
 
 # Scene rendering roadmap
 
-**[Next train milestone](NEXT.md#next-train-milestone)** — Sample [Camera 2](NEXT.md#t0) motion from distance, speed and acceleration. Keep lighting, braking and dwell deterministic. Use [T5](NEXT.md#t5) to share track heading and car poses across cameras.
+**[Next train milestone](NEXT.md#next-train-milestone)** — Sample [Camera 2](NEXT.md#t0) motion from distance, speed and acceleration. Keep lighting, braking and dwell deterministic.
 
 Turn a world and input history into a stable view at any journey time.
 The [sampler](src/experience.rs), [scene](src/scene.rs), [animation](src/animation.rs)
@@ -282,7 +278,7 @@ Record visible stutter separately from application timing.
 
 # Graphics roadmap
 
-**[Next train milestone](NEXT.md#next-train-milestone)** — Rebuild [Camera 2](NEXT.md#t0) first. Compose the view from one seat, bring outside light onto the table and let loose objects respond to the ride. Review [turns](NEXT.md#t5) from inside and outside.
+**[Next train milestone](NEXT.md#next-train-milestone)** — Rebuild [Camera 2](NEXT.md#t0) first. Compose the view from one seat, bring outside light onto the table and let loose objects respond to the ride.
 
 The first priority is a subject the eye can follow through a moving window.
 Regional houses, ridges, water colors, weather and the Komorebi shuttle
