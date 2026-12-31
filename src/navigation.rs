@@ -25,7 +25,7 @@ pub struct Navigation {
     pub course: Option<Course>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     pub point: Point,
     pub heading: f64,

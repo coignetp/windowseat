@@ -315,14 +315,7 @@ impl Renderer {
             }
             if self.layers.structures {
                 if let Some(tunnel) = tunnel {
-                    landscape::poles(
-                        c,
-                        &scene.catenary_poles,
-                        &scene.district,
-                        &view,
-                        light,
-                        camera,
-                    );
+                    landscape::poles(c, &scene.catenary_poles, &scene.district, &view, light);
                     // The near wall is cut away in Exterior so the cars remain visible.
                     crate::tunnel::paint(c, &view, light, tunnel, x);
                 }
@@ -332,14 +325,7 @@ impl Renderer {
                     projection::near_signals(c, scene, &view);
                 }
                 if tunnel.is_none() {
-                    landscape::poles(
-                        c,
-                        &scene.catenary_poles,
-                        &scene.district,
-                        &view,
-                        light,
-                        camera,
-                    );
+                    landscape::poles(c, &scene.catenary_poles, &scene.district, &view, light);
                 }
             }
         }

@@ -716,6 +716,29 @@ These are local baselines, not acceptance against the 960×540 target or live
 output path; raw data is under `target/plan-review/performance-run4/` and
 `target/plan-review/alpine-profile-repeat/`.
 
+## C3 synchronized camera review
+
+Run `cargo test --locked --test cameras`. The normal Rust suite includes this
+test. CI uploads the available sheets and masks on failure. Look in
+`target/plan-review/c3/` for sheets with Landscape, Window and Carriage
+above Driver, Exterior and Director. Each row of `tests/cameras.jsonl`
+records a case and camera, inclusive train bounds with visible pixel count
+([480,270,0,0,0] for no mask), then mean RGB values for an 8 by 5 grid.
+
+The eight sheets cover Komorebi 6 before, during and after a bridge pass,
+Alpine 24 at the freight siding, Cyberpunk 1985 during a Director dissolve
+and rainy Market dwell, and Nordlys 1984 at the portal and inside the tunnel.
+Compare each switched view with an independent seek. Check Director against
+the current shot or both source frames during a blend. At the meeting, check
+projected broadside axle heights against the passing loop within one pixel.
+
+The train masks isolate differences after removing the opposing or freight
+train. Bounds must match exactly, visible area within 1%, and block means
+within two channel levels. Small local changes can escape the block check.
+Inspect the sheets and masks before accepting an intentional art change.
+Copy the generated `cameras.jsonl` to `tests/cameras.jsonl` only after review,
+then rerun the test. These stills do not cover motion between samples.
+
 ## T1 passing train
 
 Komorebi seed 6, clear, 09:00, 419.6–429.6 s. The Window and Exterior

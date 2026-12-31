@@ -4,7 +4,7 @@ use crate::navigation::Pose;
 use crate::pixels::{mix, rgb, Canvas, Color, HEIGHT, WIDTH};
 use crate::presets::{Camera, Mode, Region};
 use crate::random::{hash, unit};
-use crate::scene::{District, Object, Scene};
+use crate::scene::{District, Layer, Object, Scene, Support};
 use crate::sky::{Light, HORIZON};
 use crate::sprites::Sprite;
 use crate::weather::Conditions;
@@ -49,6 +49,7 @@ impl CameraPose {
 pub struct View {
     camera: CameraPose,
     pub broadside: bool,
+    coastward_only: bool,
     focal: f64,
     setback: f64,
     height: f64,
@@ -57,7 +58,15 @@ pub struct View {
 
 impl View {
     pub fn new(pose: Pose, mode: Mode, camera: Camera, district: &District) -> Self {
-        let broadside = mode == Mode::Train && camera != Camera::Driver;
+        // Director is resolved to its source shots before rendering. Direct
+        // geometry queries retain its panoramic fallback.
+        let (broadside, coastward_only) = match camera {
+            Camera::Driver => (false, false),
+            Camera::Exterior => (mode == Mode::Train, false),
+            Camera::Window | Camera::Carriage | Camera::Landscape | Camera::Director => {
+                (mode == Mode::Train, mode == Mode::Train)
+            }
+        };
         let turn = match camera {
             _ if broadside => 90.0,
             Camera::Window => 90.0,
@@ -116,6 +125,7 @@ impl View {
         Self {
             camera: CameraPose::new(eye, height + ground, heading, broadside),
             broadside,
+            coastward_only,
             focal,
             height,
             setback,
@@ -130,6 +140,12 @@ impl View {
                 setback.max(1.85)
             },
         }
+    }
+
+    /// The panoramic lens is pulled back for composition. Its artificial
+    /// setback must not bring the bank behind a passenger into view.
+    pub(crate) fn sees_rail_side(&self, lateral: f64) -> bool {
+        !self.coastward_only || lateral >= 0.
     }
 
     /// Sun positions in the original artwork are relative to the coast (+Z).
@@ -878,13 +894,15 @@ fn signal(c: &mut Canvas, x: i32, y: i32, scale: f32, height: i32, clear: bool) 
     );
 }
 
-/// Inland signals stand between the exterior observer and the player.
-/// Onboard side views look away from this bank.
+/// Only inland signals stand in front of the player in Exterior.
 pub fn near_signals(c: &mut Canvas, scene: &Scene, view: &View) {
     for placed in &scene.objects {
         if let Object::Signal(clear) = placed.object {
             let p = placed.point;
             let lateral = scene.district.railway.main(p.x).lateral(p);
+            if lateral >= 0. || !view.sees_rail_side(lateral) {
+                continue;
+            }
             let col = view.side_x(p.x, lateral);
             if !(-10. ..f64::from(WIDTH) + 10.).contains(&col) {
                 continue;
@@ -923,20 +941,35 @@ pub fn render(
     c.checkpoint("terrain");
     let mut objects = Vec::new();
     for placed in &scene.objects {
-        let enabled = match placed.object {
-            Object::Feature(f, _) => match f.kind {
-                FeatureKind::Tree | FeatureKind::Grass => layers.vegetation,
-                FeatureKind::Boat | FeatureKind::Car | FeatureKind::Person => layers.moving,
-                _ => layers.structures,
-            },
-            Object::GroundCover(_) | Object::Verge(..) => layers.vegetation,
-            Object::Ferry(..) | Object::Attachment(_) => layers.moving,
-            _ => layers.structures,
+        let (support, layer) = placed.object.placement();
+        let enabled = match layer {
+            Layer::Vegetation => layers.vegetation,
+            Layer::Moving => layers.moving,
+            Layer::Structures => layers.structures,
         };
-        if !enabled
-            || (view.broadside
-                && matches!(placed.object, Object::Signal(_) | Object::BridgePost { .. }))
-        {
+        if !enabled {
+            continue;
+        }
+        if view.broadside && matches!(support, Support::Railway) {
+            // Coastward signals participate in depth sorting. The near bank
+            // and the bridge deck have dedicated passes around the trains.
+            if let Object::Signal(_) = placed.object {
+                let p = placed.point;
+                let lateral = scene.district.railway.main(p.x).lateral(p);
+                if lateral >= 0. {
+                    let (x, y) = view.project_rail(&scene.district, p).unwrap();
+                    if (-10..WIDTH + 10).contains(&x) {
+                        objects.push((
+                            view.setback + lateral,
+                            x,
+                            y,
+                            view.side_scale(lateral) as f32,
+                            p,
+                            placed.object,
+                        ));
+                    }
+                }
+            }
             continue;
         }
         if let Some((depth, x, y, scale)) = view.project(placed.point, placed.altitude) {
@@ -1092,7 +1125,12 @@ pub fn render(
                 }
             }
             Object::Signal(clear) => {
-                signal(c, x, y, scale, (scale * 4.8).clamp(2., 94.) as i32, clear)
+                let height = if view.broadside {
+                    view.side_height(scene.district.railway.main(point.x).lateral(point), 4.8)
+                } else {
+                    (scale * 4.8).clamp(2., 94.) as i32
+                };
+                signal(c, x, y, scale, height, clear)
             }
             Object::Lamp => {
                 let size = (scale * 0.18).min(2.4);

@@ -9,7 +9,7 @@ pub struct Point {
     pub z: f64,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Geography {
     pub key: u64,
     region: Region,

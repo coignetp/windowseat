@@ -130,3 +130,24 @@ Broadside masts, bridge posts and signals use their scene anchors and
 `View::side_height` for the illustrated height. Both bridge railings sit
 outside the double track. The exterior shot includes inland signals in
 front of the player. Onboard windows look out toward the opposite bank.
+
+## C4 camera coherence
+
+Sample placement, time, identity, side and animation in `Scene`. Rendering
+receives an immutable snapshot. The camera suite compares the entire scene
+from independent samples for every entry in `Camera::ALL`, including objects
+outside the crop. New scene fields participate through derived equality.
+
+Choose support and layer in the exhaustive `Object::placement` match.
+Ground uses the terrain, water uses sea level, and railway fixtures use the
+rail grade. Give railway fixtures a broadside drawing path as well as a cab
+projection. Keep coastward objects in depth order behind the player and
+draw inland foreground fixtures after the exterior train.
+
+Declare each new camera's projection and visible bank in `View::new`.
+Use signed lateral distance from the local main line. Window, Carriage
+and Landscape look coastward on trains. The panoramic setback must not
+reveal inland masts, wires, signals or guardrails. Driver uses perspective,
+Exterior includes both banks, and Director inherits its source shots.
+Bridge supports remain under the deck. Check both signs of the offset,
+including an object that should be visible, before accepting new references.

@@ -24,6 +24,7 @@ pub enum TrackSurface {
     Bed,
 }
 
+#[derive(PartialEq)]
 pub struct District {
     pub yard: Option<crate::freight::Yard>,
     pub region: Region,
@@ -268,7 +269,7 @@ impl District {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Object {
     Feature(Feature, Option<PedestrianPose>),
     Attachment(animation::Attachment),
@@ -295,6 +296,50 @@ pub enum Object {
     },
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Support {
+    Ground,
+    Water,
+    Railway,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Layer {
+    Vegetation,
+    Moving,
+    Structures,
+}
+
+impl Object {
+    // Every new object must choose both a physical support and a render pass.
+    // Railway fixtures use the same grade as the track in perspective and
+    // are drawn by the dedicated rail passes in broadside views.
+    pub(crate) fn placement(&self) -> (Support, Layer) {
+        use Layer::*;
+        use Support::*;
+        match self {
+            Self::Feature(feature, _) => match feature.kind {
+                FeatureKind::Tree | FeatureKind::Grass => (Ground, Vegetation),
+                FeatureKind::Boat => (Water, Moving),
+                FeatureKind::Car | FeatureKind::Person => (Ground, Moving),
+                FeatureKind::House | FeatureKind::Tower => (Ground, Structures),
+            },
+            Self::Ferry(..) => (Water, Moving),
+            Self::Buoy(_) | Self::WaterBridge { .. } => (Water, Structures),
+            Self::GroundCover(_) | Self::Verge(..) => (Ground, Vegetation),
+            Self::Attachment(_) => (Ground, Moving),
+            Self::Signal(_) | Self::BridgePost { .. } => (Railway, Structures),
+            Self::Station(_)
+            | Self::StationDetail(..)
+            | Self::Shelter(_)
+            | Self::Planter(_)
+            | Self::BicycleRack(_)
+            | Self::Lamp => (Ground, Structures),
+        }
+    }
+}
+
+#[derive(PartialEq)]
 pub struct Placed {
     pub point: Point,
     pub altitude: f64,
@@ -309,6 +354,7 @@ pub struct Observer {
     pub eye_height_meters: f64,
 }
 
+#[derive(PartialEq)]
 pub struct Scene {
     pub seed: u64,
     pub seconds: f64,
@@ -369,20 +415,11 @@ impl Scene {
         let animation_at =
             |id, anchor| AnimationContext::new(seconds, id, map.key, anchor, weather);
         let mut objects = Vec::with_capacity(1024);
-        let mut place = |point: Point, object| {
-            let section = map.section(point.x);
-            let altitude = match object {
-                Object::Ferry(_, _)
-                | Object::Buoy(_)
-                | Object::WaterBridge { .. }
-                | Object::Feature(
-                    Feature {
-                        kind: FeatureKind::Boat,
-                        ..
-                    },
-                    _,
-                ) => 0.0,
-                _ => district.elevation(point, section).meters,
+        let mut place = |point: Point, object: Object| {
+            let altitude = match object.placement().0 {
+                Support::Water => 0.,
+                Support::Railway => district.rail_height(point),
+                Support::Ground => district.elevation(point, map.section(point.x)).meters,
             };
             objects.push(Placed {
                 point,

@@ -131,6 +131,13 @@ migration, zero and future generation rejection for save files.
 
 ## Placement and effects
 
+For a new scene feature, follow the [C4 camera rules](RENDERERS.md#c4-camera-coherence).
+Run `cargo test --locked --test cameras` and inspect the
+[synchronized sheets](REVIEW.md#c3-synchronized-camera-review). Add a case
+in `tests/cameras.rs` if the existing moments do not exercise the feature.
+Include a visibility assertion or a render with the feature removed so that
+updating the reference cannot silently accept a missing object.
+
 Use a stable object key, test spacing at a chunk edge, then sample terrain
 support and animation in Scene. Inspect the same instant with
 `--diagnostic --export target/plan-review/map.png` and two cameras.

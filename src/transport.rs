@@ -7,7 +7,7 @@ const LEG_METERS: f64 = 14_500.0;
 const OPENING_OFFSET: f64 = 130.0;
 const RAMP_SECONDS: f64 = 25.0;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Station {
     pub seed: u64,
     pub region: Region,

@@ -1,6 +1,6 @@
 use crate::palette::Material;
 use crate::pixels::{mix, rgb, Canvas, HEIGHT, WIDTH};
-use crate::presets::{Camera, Region};
+use crate::presets::Region;
 use crate::projection::View;
 use crate::random::{hash, unit};
 use crate::scene::District;
@@ -254,7 +254,6 @@ pub fn poles(
     district: &crate::scene::District,
     view: &View,
     light: Light,
-    camera: Camera,
 ) {
     let dark = mix(
         district.region.material(Material::UtilityShadow),
@@ -268,6 +267,9 @@ pub fn poles(
         // Keep both neighbours for spans crossing the edge of the frame.
         for pole in poles {
             let lateral = district.railway.main(pole.point.x).lateral(pole.point);
+            if !view.sees_rail_side(lateral) {
+                continue;
+            }
             let (x, base) = view.project_rail(district, pole.point).expect("broadside");
             let head = base - view.side_height(lateral, MAST_HEIGHT);
             supports.push((x, base, head, view.side_scale(lateral) as f32));
@@ -338,18 +340,8 @@ pub fn poles(
         }
         let half_arm = (4.0 * scale).round().max(5.0) as i32;
         let shaft = (0.72 * scale).round().max(2.0) as i32;
-        // Defocus the near bank through the glass. Keep the centre darker
-        // than the edges without wiping out the shoreline behind each pole.
-        if view.broadside && matches!(camera, Camera::Window | Camera::Carriage) {
-            for row in y..=ground.min(crate::pixels::HEIGHT - 1) {
-                c.blend(x - 1, row, dark, 0.38);
-                c.blend(x, row, dark, 0.78);
-                c.blend(x + 1, row, top, 0.38);
-            }
-        } else {
-            c.rect(x - shaft / 2, y, shaft, ground - y + 1, dark);
-            c.rect(x + shaft / 2, y + 4, 1, ground - y - 3, top);
-        }
+        c.rect(x - shaft / 2, y, shaft, ground - y + 1, dark);
+        c.rect(x + shaft / 2, y + 4, 1, ground - y - 3, top);
         c.rect(x - half_arm, y + 3, half_arm * 2, 2, dark);
         c.rect(x - half_arm + 2, y + 8, half_arm * 2 - 4, 1, top);
         for dx in [-half_arm + 2, 0, half_arm - 2] {
@@ -449,8 +441,8 @@ mod tests {
     }
 
     #[test]
-    fn bay_remains_visible_through_passing_poles() {
-        for camera in [Camera::Window, Camera::Carriage] {
+    fn coastward_views_exclude_inland_poles() {
+        for camera in [Camera::Window, Camera::Carriage, Camera::Landscape] {
             let ride = Ride {
                 camera,
                 seed: 1984,
@@ -461,28 +453,28 @@ mod tests {
             let mut world = World::new(ride.seed, ride.region);
             let scene = Scene::sample(&mut world, &ride);
             let view = View::new(scene.pose, Mode::Train, camera, &scene.district);
-            let mut a = Canvas::new();
-            let mut b = Canvas::new();
-            b.pixels.fill([255; 3]);
-            for canvas in [&mut a, &mut b] {
-                poles(
-                    canvas,
-                    &scene.catenary_poles,
-                    &scene.district,
-                    &view,
-                    scene.light,
-                    camera,
-                );
+            let mut canvas = Canvas::new();
+            let mut poles_in_view = scene.catenary_poles.clone();
+            assert!(!poles_in_view.is_empty());
+            poles(
+                &mut canvas,
+                &poles_in_view,
+                &scene.district,
+                &view,
+                scene.light,
+            );
+            assert!(canvas.pixels.iter().all(|p| *p == [0; 3]), "{camera}");
+            for pole in &mut poles_in_view {
+                pole.point = scene.district.railway.point(pole.point.x, 12.);
             }
-            let x = scene
-                .catenary_poles
-                .iter()
-                .map(|p| view.project_rail(&scene.district, p.point).unwrap().0)
-                .find(|x| (86..394).contains(x))
-                .unwrap();
-            let i = (165 * WIDTH + x) as usize;
-            let transmitted = b.pixels[i][0] - a.pixels[i][0];
-            assert!((45..65).contains(&transmitted));
+            poles(
+                &mut canvas,
+                &poles_in_view,
+                &scene.district,
+                &view,
+                scene.light,
+            );
+            assert!(canvas.pixels.iter().any(|p| *p != [0; 3]), "{camera}");
         }
     }
 
@@ -502,7 +494,6 @@ mod tests {
             &scene.district,
             &view,
             scene.light,
-            ride.camera,
         );
 
         let mut visible = 0;
@@ -575,7 +566,7 @@ pub fn bridge(
                 c.blend(col, row, shade, 0.6);
                 c.blend(col, row - h, rail, 0.6);
             }
-        } else {
+        } else if view.sees_rail_side(offset) {
             c.rect(x, base - h, 1, h + 1, shade);
             c.line((x, base - h), (nx, ny - h), rail);
         }
